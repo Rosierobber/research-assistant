@@ -381,6 +381,12 @@ def _remove_margins(lines: list[Line], dims: dict[int, tuple[float, float]],
         h = dims.get(ln.page, (0, 1))[1]
         return ln.y1 <= h * margin or ln.y0 >= h * (1 - margin)
 
+    def in_number_zone(ln: Line) -> bool:
+        # a bare page number may sit a little further in (A4 pages put it near 91% of the height)
+        h = dims.get(ln.page, (0, 1))[1]
+        zone = margin + 0.04
+        return ln.y1 <= h * zone or ln.y0 >= h * (1 - zone)
+
     pages_with_key: dict[str, set[int]] = defaultdict(set)
     for ln in lines:
         if ln.col != "rotated" and in_margin(ln):
@@ -389,12 +395,42 @@ def _remove_margins(lines: list[Line], dims: dict[int, tuple[float, float]],
     need = max(2, math.ceil(cfg["header_footer_min_repeat"] * n_pages))
     repeated = {k for k, pages in pages_with_key.items() if len(pages) >= need}
 
+    by_page: dict[int, list[Line]] = defaultdict(list)
+    for ln in lines:
+        by_page[ln.page].append(ln)
+
+    def alone_on_row(ln: Line) -> bool:
+        # a page number stands alone; a section number has its title beside it
+        return not any(o is not ln and o.col != "rotated" and _same_row(o, ln) for o in by_page[ln.page])
+
+    # Printed page numbers a little further in (A4 puts them near 91% of the height) are
+    # removed only when they follow the pages: printed number minus PDF page index is the same
+    # on many pages. A section number alone on its line near the top does not follow that rule.
+    def number_key(ln: Line) -> tuple[int, int]:
+        # printed number minus page index, and where on the page it sits (page numbers keep their place)
+        return int(ln.text.strip()) - ln.page, round(ln.y0 / 12)
+
+    offsets: Counter = Counter()
+    for pno in text_pages:
+        seen = {number_key(ln) for ln in by_page[pno]
+                if ln.col != "rotated" and ln.text.strip().isdigit() and in_number_zone(ln) and alone_on_row(ln)}
+        offsets.update(seen)
+    good_offsets = {o for o, n in offsets.items() if n >= need}
+
+    def page_number(ln: Line) -> bool:
+        t = ln.text.strip()
+        if not _PAGE_NUMBER.match(t) or not alone_on_row(ln):
+            return False
+        if t.isdigit() and in_number_zone(ln) and number_key(ln) in good_offsets:
+            return True
+        return in_margin(ln)  # inside the normal header/footer band: "3", "Page 3 of 9", "iv"
+
     kept: list[Line] = []
     for ln in lines:
         if ln.col == "rotated":
             result.removed_margin_lines.append((ln.page, ln.text))
             continue
-        if in_margin(ln) and (_margin_key(ln.text) in repeated or _PAGE_NUMBER.match(ln.text.strip())):
+        if (in_margin(ln) and _margin_key(ln.text) in repeated) or page_number(ln):
             result.removed_margin_lines.append((ln.page, ln.text))
             continue
         kept.append(ln)
@@ -494,11 +530,19 @@ def _order_page(lines: list[Line], width: float, cfg: dict[str, Any]) -> tuple[i
     n_left = sum(1 for l in lines if l.col == "left")
     n_right = sum(1 for l in lines if l.col == "right")
     half_width = sum(len(l.text) for l in lines if l.col != "full") / total
-    # a real right column has a common left edge; a split justified line does not
-    right_x = Counter(round(l.x0 / 2) for l in lines if l.col == "right")
-    edge_share = (max(right_x.values()) / n_right) if n_right else 0.0
+    # Real columns have common edges (the right column's left edge, the left column's right
+    # edge when justified). A one-column line split in the middle has neither.
+    def edge_share(values: list[float]) -> float:
+        if not values:
+            return 0.0
+        bins = Counter(round(v / 3) for v in values)
+        best = max(bins, key=lambda b: bins[b] + bins.get(b - 1, 0) + bins.get(b + 1, 0))
+        return (bins[best] + bins.get(best - 1, 0) + bins.get(best + 1, 0)) / len(values)
+
+    right_edge = edge_share([l.x0 for l in lines if l.col == "right"])
+    left_edge = edge_share([l.x1 for l in lines if l.col == "left"])
     if (half_width < cfg["two_column_min_share"] or n_left == 0 or n_right == 0
-            or (n_right >= 4 and edge_share < 0.4)):
+            or (n_right >= 4 and right_edge < 0.4 and left_edge < 0.4)):
         for ln in lines:
             ln.col = "full"
         return 1, _rows(lines)
@@ -542,6 +586,7 @@ class Vocabulary:
     words: Counter
     hyphenated: Counter
     stems: set[str]
+    standalone: Counter = field(default_factory=Counter)  # words seen on their own, not inside a compound
 
     def count(self, word: str) -> int:
         return self.words.get(word.lower(), 0)
@@ -554,6 +599,7 @@ class Vocabulary:
 def _vocabulary(lines: list[Line]) -> Vocabulary:
     words: Counter = Counter()
     hyph: Counter = Counter()
+    standalone: Counter = Counter()
     prev_hyphen = False
     for ln in lines:
         tokens = ln.text.split()
@@ -570,8 +616,9 @@ def _vocabulary(lines: list[Line]) -> Vocabulary:
                         words[part.lower()] += 1
                 else:
                     words[token.lower()] += 1
+                    standalone[token.lower()] += 1
         prev_hyphen = ends_hyphen
-    return Vocabulary(words, hyph, {_stem(w) for w in words})
+    return Vocabulary(words, hyph, {_stem(w) for w in words}, standalone)
 
 
 COMMON_ZIPF = 3.0   # wordfreq Zipf value of an everyday word (3 = once per million words)
@@ -651,20 +698,35 @@ def _join_hyphen(left_line: str, right_line: str, vocab: Vocabulary,
     # 2. the offline English word list
     zj = zipf(joined)
     capital = not b[0].islower()
+    halves_common = (len(a) >= 2 and len(b) >= 2 and zipf(a) >= COMMON_ZIPF and zipf(b) >= COMMON_ZIPF)
     if zj >= COMMON_ZIPF:
         return done(False, "join: common English word", uncertain=tie)
-    halves_common = (len(a) >= 2 and len(b) >= 2 and zipf(a) >= COMMON_ZIPF and zipf(b) >= COMMON_ZIPF)
+    if zj >= REAL_ZIPF and a[-1].lower() == b[0].lower() and a[-1].lower() not in "aeiou":
+        # sum-ming, run-ning: a doubled consonant split by the typesetter
+        return done(False, "join: doubled consonant split at the line end", uncertain=tie)
+    if zj >= REAL_ZIPF:
+        # A real, if not common, English word (decompressed, nontrivial). Its joined and hyphenated
+        # spellings are both in use (pre-processing / preprocessing), and the word list cannot tell
+        # which this author chose, so the joined word is used and marked uncertain when both
+        # halves are common words.
+        own_halves = (len(a) >= 3 and len(b) >= 3 and vocab.standalone.get(a.lower(), 0) > 0
+                      and vocab.standalone.get(b.lower(), 0) > 0)
+        if halves_common and own_halves:
+            return done(True, "keep: both halves are common words used on their own in this document",
+                        uncertain=True)
+        return done(False, "join: English word", uncertain=tie or halves_common)
     if capital:
-        # Multi-Head, Berkeley-Parser: a capital after the break; cannot be settled from the PDF
-        return done(True, "keep: capital after the break, not settled", uncertain=True)
+        if zipf(b) < REAL_ZIPF and not vocab.standalone.get(b.lower(), 0):
+            # the part after the break is no word (RE-ALNEWS): a capitalised word split by the typesetter
+            return done(False, "join: part after the break is not a word")
+        # Multi-Head, Berkeley-Parser: a capital word after the break; cannot be settled from the PDF
+        return done(True, "keep: capital word after the break, not settled", uncertain=True)
     if halves_common:
-        return done(True, "keep: joined word not common, both halves are common words",
-                    uncertain=tie or zj >= REAL_ZIPF)
+        return done(True, "keep: joined word not an English word, both halves are common words",
+                    uncertain=tie)
     if len(a) >= 3 and len(b) >= 3 and vocab.knows(a) and vocab.knows(b):
         return done(True, "keep: joined word unknown, both halves are words in this document",
-                    uncertain=tie or zj >= REAL_ZIPF)
-    if zj >= REAL_ZIPF:
-        return done(False, "join: English word (rare)", uncertain=tie)
+                    uncertain=tie)
     return done(False, "join: default for line-end hyphen", uncertain=True)
 
 
@@ -690,6 +752,60 @@ def _heading_info(text: str) -> tuple[str, str, int] | None:
     if low in UNNUMBERED_HEADINGS:
         return "", t, 1
     return None
+
+
+def _heading_info_relaxed(text: str) -> tuple[str, str, int] | None:
+    """Numbered heading forms that are only accepted when they look like other headings:
+    a title that starts with a number ("3.1 73 Reference Datasets") or ends with a full stop."""
+    t = text.strip().rstrip(".").strip()
+    if not t or len(t) > 140 or len(t.split()) > 16:
+        return None
+    m = _NUMBERED.match(t)
+    if not m:
+        return None
+    num, title = m.group("num"), m.group("title").strip()
+    if not re.match(r"(?:\d[\d,.]*\s+)?[A-Z]", title) or not re.search(r"[A-Za-z]{3}", title):
+        return None
+    return num, title, num.count(".") + 1
+
+
+def _number_key(num: str) -> tuple | None:
+    parts = num.rstrip(".").split(".")
+    out: list = []
+    for k, p in enumerate(parts):
+        if p.isdigit():
+            out.append(int(p))
+        elif k == 0 and len(p) == 1 and p.isalpha():
+            out.append(p.upper())
+        else:
+            return None  # roman numerals etc.: not checked
+    return tuple(out)
+
+
+def _next(v):
+    return chr(ord(v) + 1) if isinstance(v, str) else v + 1
+
+
+def number_fits(num: str, last: tuple | None) -> bool:
+    """Does a section number follow the previous one? 3.2 may follow 3.1 (next), 3 (first child),
+    or 2.4 (next section); "A" may start the appendix after numbered sections. One skipped
+    number is tolerated, in case a heading was missed."""
+    key = _number_key(num)
+    if key is None:
+        return True
+    if last is None:
+        return True  # nothing to compare with yet
+    if (key[:len(last)] == last and len(key) > len(last) and all(v == 1 for v in key[len(last) + 1:])
+            and isinstance(key[len(last)], int) and 1 <= key[len(last)] <= 3):
+        return True  # first child (3 -> 3.1); 3.2 or 3.3 if earlier children were missed
+    if isinstance(key[0], str) and not isinstance(last[0], str):
+        return key[0] == "A" and all(v == 1 for v in key[1:])  # appendix starts
+    for k in range(min(len(last), len(key))):
+        if type(key[k]) is type(last[k]) and key[k] in (_next(last[k]), _next(_next(last[k]))):
+            return all(v == 1 for v in key[k + 1:])
+        if key[k] != last[k]:
+            break
+    return False
 
 
 def _looks_like_title(text: str, max_words: int = 8) -> bool:
@@ -718,14 +834,25 @@ def _style(ln: Line) -> tuple[bool, bool, float]:
 
 def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
                      section_styles: set[tuple[bool, bool, float]] | None = None,
-                     spaced: bool = False) -> tuple[str, str, int] | None:
+                     spaced: bool = False, last_number: tuple | None = None,
+                     level_styles: dict[int, set] | None = None,
+                     centered: bool = False, seen_abstract: bool = False) -> tuple[str, str, int] | None:
     """A heading is recognised by its numbering or name, plus how it looks:
     bold, bigger than body text, ALL CAPS / small caps, italic (numbered
-    subsections only) or set apart by extra space above it."""
+    subsections only) or set apart by extra space above it. A number must follow
+    the previous section number, so list items ("1. Question: ...") and figure text
+    are not headings."""
     top = ln.max_size or ln.size
     if top < body_size - 0.6:
         return None  # smaller than body text: captions, tables, footnotes
     info = _heading_info(ln.text)
+    if info and info[0] and not number_fits(info[0], last_number):
+        return None
+    if info is None and level_styles:
+        relaxed = _heading_info_relaxed(ln.text)
+        if relaxed and number_fits(relaxed[0], last_number) and \
+                _style(ln) in level_styles.get(relaxed[2], set()):
+            return relaxed  # same number pattern, font and size as other headings of this level
     if info:
         num, title, level = info
         if re.match(r"^[A-Z]", num) and not seen_numeric:
@@ -739,13 +866,16 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
         if num and spaced and len(title.split()) <= 10:
             return info  # plain numbered line set apart by space
         return None
-    if seen_numeric and section_styles and _looks_like_title(ln.text, max_words=16):
+    if (section_styles and not centered and (seen_numeric or seen_abstract)
+            and _looks_like_title(ln.text, max_words=16)):
         # unnumbered heading in the same style as the numbered sections (e.g. an appendix
-        # section written with \section*): same bold / caps / size, short, title-like
+        # section written with \section*, or "Keywords" after the abstract): same bold and
+        # size (and caps, when not bold), short, title-like. Before the abstract this would
+        # catch author names, so it starts after the abstract or the first numbered section.
         bold, caps, size = _style(ln)
         if (bold or caps) and size > body_size + 0.5:
             for b, c, sz in section_styles:
-                if b == bold and c == caps and abs(sz - size) <= 0.3:
+                if b == bold and abs(sz - size) <= 0.3 and (bold or c == caps):
                     return "", ln.text.strip(), 1
     return None
 
@@ -837,8 +967,41 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         usual = pitch.get((b.page, b.col), 1.2 * max(b.size, 1))
         return b.y0 - a.y0 > 1.5 * usual
 
+    last_number: tuple | None = None             # number of the last numbered heading
+    level_styles: dict[int, set] = defaultdict(set)  # looks of numbered headings, per level
+
+    # First look over the whole document: how do its clearly numbered headings look?
+    # (Lets an unnumbered heading such as "Keywords" before section 1, or a heading of an
+    # unusual form such as "3.1 73 Reference Datasets", be matched to that look.)
+    scan_last: tuple | None = None
+    for ln0 in lines:
+        info0 = _heading_info(ln0.text)
+        if not info0 or not info0[0] or not number_fits(info0[0], scan_last):
+            continue
+        top0 = ln0.max_size or ln0.size
+        title0 = info0[1]
+        if not (ln0.bold or top0 >= body_size + 1.0 or (_caps(title0) and sum(c.isalpha() for c in title0) >= 4)):
+            continue
+        if top0 < body_size - 0.6:
+            continue
+        scan_last = _number_key(info0[0]) or scan_last
+        level_styles[info0[2]].add(_style(ln0))
+        if info0[2] == 1 and re.match(r"^\d", info0[0]):
+            section_styles.add(_style(ln0))
+
+    def is_centered(ln: Line) -> bool:
+        k = (ln.page, ln.col)
+        left, right = col_left.get(k, ln.x0), col_right.get(k, ln.x1)
+        indent = ln.x0 - left
+        return indent > 2 * max(ln.size, 1) and abs((right - ln.x1) - indent) < 0.15 * max(right - left, 1)
+
+    def heading_test(line: Line, k: int):
+        seen_abstract = any(h.title.lower().startswith("abstract") for h in result.headings)
+        return _is_heading_line(line, body_size, seen_numeric, section_styles, is_spaced(k),
+                                last_number, level_styles, is_centered(line), seen_abstract)
+
     def heading_at(k: int):
-        return _is_heading_line(lines[k], body_size, seen_numeric, section_styles, is_spaced(k))
+        return heading_test(lines[k], k)
 
     i = 0
     while i < len(lines):
@@ -848,12 +1011,15 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         # section number printed as its own line, title on the next line
         if not info and _NUMBER_ONLY.match(ln.text.strip()) and i + 1 < len(lines):
             nxt = lines[i + 1]
-            if nxt.page == ln.page and 0 <= nxt.y0 - ln.y0 < 2.5 * max(ln.size, nxt.size, 1):
+            # only inside the same column, never across the column gap, and never a caption
+            if (nxt.page == ln.page and nxt.col == ln.col and not _CAPTION.match(nxt.text)
+                    and 0 <= nxt.y0 - ln.y0 < 2.5 * max(ln.size, nxt.size, 1)
+                    and nxt.x0 >= ln.x0 - 2):
                 joined = Line(ln.text.strip().rstrip(".") + " " + nxt.text, min(ln.x0, nxt.x0), ln.y0,
                               max(ln.x1, nxt.x1), nxt.y1, size=nxt.size, bold=nxt.bold, page=nxt.page,
                               block=nxt.block, col=nxt.col, max_size=max(ln.max_size, nxt.max_size),
                               italic=nxt.italic)
-                info = _is_heading_line(joined, body_size, seen_numeric, section_styles, is_spaced(i))
+                info = heading_test(joined, i)
                 if info:
                     ln = joined
                     j = i + 2
@@ -897,8 +1063,18 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
             if text != ln.text:
                 info = _heading_info(text) or (("", text.strip(), 1) if info[0] == ""
                                                and _looks_like_title(text, max_words=20) else info)
+            if (info[0] == "" and _heading_info(text) is None
+                    and any(is_centered(x) for x in lines[i:j])):
+                # an unnumbered bold block set in the middle of the column (a centred title such as
+                # BERT's appendix title) is not a section heading: keep it as text
+                info = None
+                j = i + 1
+        if info:
             flush_chunk()
             number, title, level = info
+            if number:
+                last_number = _number_key(number) or last_number
+                level_styles[level].add(_style(ln))
             if re.match(r"^\d", number):
                 seen_numeric = True
                 if level == 1:

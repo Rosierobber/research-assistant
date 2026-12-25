@@ -13,7 +13,7 @@ HEADING_CMDS = ("section", "subsection", "subsubsection")
 DROP_ENVS = ("figure", "figure*", "table", "table*", "equation", "equation*", "align", "align*",
              "eqnarray", "eqnarray*", "tabular", "algorithm", "algorithmic", "thebibliography",
              "displaymath", "gather", "gather*", "multline", "multline*", "comment", "lstlisting",
-             "verbatim", "tikzpicture", "wrapfigure", "minipage")
+             "verbatim", "tikzpicture", "wrapfigure", "minipage", "CCSXML")
 MATH_MARK = " \u00a7 "  # stands where math was removed; anchors never cross it
 
 
@@ -64,42 +64,178 @@ def find_main_tex(src_dir: Path) -> Path | None:
     return max(candidates)[1] if candidates else None
 
 
-def expand_macros(tex: str) -> str:
-    """Replace simple user macros without arguments, e.g. \\newcommand{\\climb}{CLIMB},
-    so heading titles in the key read like the PDF."""
-    macros: dict[str, str] = {}
-    pat = re.compile(r"\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)\*?\s*"
-                     r"\{?\\([A-Za-z]+)\}?\s*\{")
-    for m in pat.finditer(tex):
+_DEF_CMD = re.compile(r"\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)\*?\s*"
+                      r"\{?\\([A-Za-z]+)\}?\s*(?:\[(\d)\])?\s*(?:\[[^\]]*\])?\s*\{")
+_DEF_TEX = re.compile(r"\\def\s*\\([A-Za-z]+)\s*((?:#\d)*)\s*\{")
+_DEF_ENV = re.compile(r"\\(?:newenvironment|renewenvironment)\*?\s*\{([A-Za-z*]+)\}\s*(?:\[(\d)\])?\s*\{")
+_DEF_NEWENVIRON = re.compile(r"\\NewEnviron\s*\{([A-Za-z*]+)\}\s*\{")
+
+
+def collect_definitions(tex: str) -> tuple[dict[str, tuple[int, str]], dict[str, tuple[str, str]]]:
+    """User macros (name -> (number of arguments, body)) and environments (name -> (begin, end))."""
+    macros: dict[str, tuple[int, str]] = {}
+    envs: dict[str, tuple[str, str]] = {}
+    for m in _DEF_CMD.finditer(tex):
         body, _ = _balanced(tex, m.end() - 1)
-        macros[m.group(1)] = body
-    for m in re.finditer(r"\\def\s*\\([A-Za-z]+)\s*\{", tex):
+        macros[m.group(1)] = (int(m.group(2) or 0), body)
+    for m in _DEF_TEX.finditer(tex):
         body, _ = _balanced(tex, m.end() - 1)
-        macros.setdefault(m.group(1), body)
-    if not macros:
+        macros.setdefault(m.group(1), (m.group(2).count("#"), body))
+    for m in _DEF_ENV.finditer(tex):
+        begin, after = _balanced(tex, m.end() - 1)
+        rest = tex[after:].lstrip()
+        endcode = _balanced(rest, 0)[0] if rest.startswith("{") else ""
+        envs[m.group(1)] = (begin, endcode)
+    for m in _DEF_NEWENVIRON.finditer(tex):
+        body, _ = _balanced(tex, m.end() - 1)
+        before, _, after = body.partition("\\BODY")
+        envs[m.group(1)] = (before, after)
+    return macros, envs
+
+
+def _strip_definitions(tex: str) -> str:
+    """Remove the definitions themselves, so a macro's body (e.g. a caption kept in a
+    \\newcommand) does not turn up as a paragraph where it is defined."""
+    out, pos = [], 0
+    spans = []
+    for pat, groups in ((_DEF_CMD, 1), (_DEF_TEX, 1), (_DEF_NEWENVIRON, 1), (_DEF_ENV, 2)):
+        for m in pat.finditer(tex):
+            _, end = _balanced(tex, m.end() - 1)
+            if groups == 2:  # \\newenvironment{name}{begin}{end}
+                rest = tex[end:]
+                stripped = rest.lstrip()
+                if stripped.startswith("{"):
+                    _, e2 = _balanced(stripped, 0)
+                    end = end + (len(rest) - len(stripped)) + e2
+            spans.append((m.start(), end))
+    for start, end in sorted(spans):
+        if start < pos:
+            continue
+        out.append(tex[pos:start])
+        pos = end
+    out.append(tex[pos:])
+    return "".join(out)
+
+
+def _args(tex: str, pos: int, n: int) -> tuple[list[str], int] | None:
+    """Read n brace groups starting at pos (spaces allowed between them)."""
+    out = []
+    for _ in range(n):
+        while pos < len(tex) and tex[pos] in " \t\n":
+            pos += 1
+        if pos >= len(tex) or tex[pos] != "{":
+            return None
+        inside, pos = _balanced(tex, pos)
+        out.append(inside)
+    return out, pos
+
+
+def expand_macros(tex: str, extra_definitions: str = "") -> str:
+    """Expand user macros (with or without arguments) and user environments, so the key
+    reads like the PDF: \\newcommand{\\climb}{CLIMB} gives CLIMB, and a macro that throws its
+    argument away, such as \\newcommand{\\eat}[1]{}, removes that text from the key.
+    `extra_definitions` can hold class/style definitions that print fixed headings."""
+    macros, envs = collect_definitions(tex)
+    if extra_definitions:
+        em, ee = collect_definitions(extra_definitions)
+        for k, v in em.items():
+            macros.setdefault(k, v)
+        for k, v in ee.items():
+            envs.setdefault(k, v)
+    if not macros and not envs:
         return tex
-    out = tex
-    for _ in range(3):  # macros that use other macros
-        def repl(m: re.Match) -> str:
+    out = _strip_definitions(tex)
+    for _ in range(4):  # macros that use other macros
+        changed = False
+        for name, (begin, endcode) in envs.items():
+            b = "\\begin{" + name + "}"
+            e = "\\end{" + name + "}"
+            if b in out:
+                out = out.replace(b, " " + begin + " ").replace(e, " " + endcode + " ")
+                changed = True
+        pieces = []
+        pos = 0
+        for m in re.finditer(r"\\([A-Za-z]+)(?![A-Za-z])", out):
+            if m.start() < pos:
+                continue
             name = m.group(1)
             if name not in macros:
-                return m.group(0)
-            return macros[name].replace("\\xspace", "") + " "
-        new = re.sub(r"\\([A-Za-z]+)(?![A-Za-z])(?:\{\})?", repl, out)
-        if new == out:
+                continue
+            n, body = macros[name]
+            got = _args(out, m.end(), n) if n else ([], m.end())
+            if got is None:
+                continue
+            args, after = got
+            if n == 0 and out.startswith("{}", after):
+                after += 2
+            text = body.replace("\\xspace", "")
+            for k, a in enumerate(args, 1):
+                text = text.replace(f"#{k}", a)
+            pieces.append(out[pos:m.start()])
+            pieces.append(" " + text + " ")
+            pos = after
+            changed = True
+        if pieces:
+            pieces.append(out[pos:])
+            out = "".join(pieces)
+        if not changed:
             break
-        out = new
     return out
+
+
+def _printed_heading_definitions(src: Path) -> str:
+    """Definitions from .sty/.cls files that print a fixed heading, e.g. a class whose
+    \\appendix prints APPENDIX, or NeurIPS' ack environment. Only these are taken from
+    class files, so the class's own sectioning commands are left alone."""
+    keep = []
+    files = list(src.rglob("*.sty")) + list(src.rglob("*.cls"))
+    texts = []
+    for f in files:
+        try:
+            texts.append(_strip_comments(f.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    main = find_main_tex(src)
+    doc_opts = ""
+    if main is not None:
+        m = re.search(r"\\documentclass\s*(\[[^\]]*\])?", main.read_text(encoding="utf-8", errors="replace"))
+        doc_opts = (m.group(1) or "") if m else ""
+    two_col = "twocolumn" in doc_opts or any(re.search(r"\\twocolumn\s*\[|@twocolumntrue", t) for t in texts)
+    for t in texts:
+        macros, envs = collect_definitions(t)
+        for name, (n, body) in macros.items():
+            if re.search(r"\\if(?!@twocolumn)[a-zA-Z@]*", body):
+                continue  # depends on a condition the key cannot settle (e.g. "if no concepts")
+            if "\\if@twocolumn" in body:
+                # the one condition the key can settle: is the paper set in two columns?
+                cond = body.split("\\if@twocolumn", 1)[1]
+                yes, _, no = cond.partition("\\else")
+                body = yes if two_col else no.split("\\fi", 1)[0]
+            if re.search(r"\\section\*?\s*\{[A-Za-z]", body) and "#" not in body and "\\if" not in body:
+                keep.append("\\newcommand{\\%s}{%s}" % (name, body))
+        for name, (begin, endcode) in envs.items():
+            if re.search(r"\\if", begin):
+                continue
+            if re.search(r"\\section\*?\s*\{[A-Za-z]", begin) or \
+                    any(re.search(r"\\%s(?![A-Za-z])" % re.escape(k), begin) for k in macros):
+                keep.append("\\NewEnviron{%s}{%s\\BODY%s}" % (name, begin, endcode))
+    return "\n".join(keep)
 
 
 def _balanced(tex: str, start: int) -> tuple[str, int]:
     """tex[start] must be '{'. Returns (inside, index after closing brace)."""
+    def escaped(i: int) -> bool:  # \\{ is a brace character, but \\\\{ is a line break then a group
+        n = 0
+        while i - 1 - n >= 0 and tex[i - 1 - n] == "\\":
+            n += 1
+        return n % 2 == 1
+
     depth = 0
     for i in range(start, len(tex)):
         c = tex[i]
-        if c == "{" and (i == 0 or tex[i - 1] != "\\"):
+        if c == "{" and not escaped(i):
             depth += 1
-        elif c == "}" and tex[i - 1] != "\\":
+        elif c == "}" and not escaped(i):
             depth -= 1
             if depth == 0:
                 return tex[start + 1:i], i + 1
@@ -113,8 +249,16 @@ def _plain(tex: str) -> str:
     t = re.sub(r"\\\[.*?\\\]", MATH_MARK, t, flags=re.S)
     t = re.sub(r"\\\(.*?\\\)", MATH_MARK, t, flags=re.S)
     t = re.sub(r"(?<!\\)\$.*?(?<!\\)\$", MATH_MARK, t, flags=re.S)
-    t = re.sub(r"\\(cite[tp]?|citep|citet|ref|eqref|label|autoref|cref|Cref|footnote|url|href)\*?(\[[^\]]*\])*\{[^}]*\}",
-               " ", t)
+    t = re.sub(r"\\label\*?\{[^}]*\}", " ", t)
+    # commands whose arguments are settings or file names, never printed text
+    t = re.sub(r"\\(bibliography|bibliographystyle|setlength|addtolength|setcounter|addtocounter|vspace|hspace|"
+               r"includegraphics|usepackage|input|include|graphicspath|definecolor|newlength|ccsdesc|"
+               r"setcitestyle|hypersetup|pagestyle|thispagestyle)\*?(\[[^\]]*\])?(\{[^{}]*\})+", " ", t)
+    # references, citations, footnotes and links print as numbers or marks in the PDF: mark the
+    # spot so no anchor spans it
+    t = re.sub(r"\\(cite[a-z]*|newcite|ref|eqref|autoref|cref|Cref|pageref|footnote|url|href)\*?"
+               r"(\[[^\]]*\])*\{[^}]*\}(\{[^}]*\})?", MATH_MARK, t)
+    t = re.sub(r"\\(begin|end)\s*\{[^}]*\}(\[[^\]]*\])?", " ", t)
     t = re.sub(r"\\(textbf|textit|emph|textsc|texttt|textrm|mathrm|underline|text)\{", "{", t)
     t = re.sub(r"\\[a-zA-Z]+\*?(\[[^\]]*\])?", " ", t)
     t = t.replace("~", " ").replace("{", "").replace("}", "")
@@ -129,7 +273,8 @@ def build_key(src_dir: str | Path) -> LatexKey:
     if main is None:
         raise FileNotFoundError(f"No main .tex file with \\documentclass in {src}")
     tex = _read_with_inputs(main, main.parent)
-    tex = expand_macros(tex)
+    has_abstract = "\\begin{abstract}" in tex.split("\\end{document}")[0]
+    tex = expand_macros(tex, _printed_heading_definitions(src))
     body_start = tex.find("\\begin{document}")
     body = tex[body_start:] if body_start >= 0 else tex
     end = body.find("\\end{document}")
@@ -138,12 +283,18 @@ def build_key(src_dir: str | Path) -> LatexKey:
     key = LatexKey(main_file=str(main))
 
     # headings, in order
-    for m in re.finditer(r"\\(section|subsection|subsubsection)\*?\s*(\[[^\]]*\])?\s*\{", body):
+    for m in re.finditer(r"\\(section|subsection|subsubsection|paragraph)\*?\s*(\[[^\]]*\])?\s*\{", body):
         inside, _ = _balanced(body, m.end() - 1)
         title = re.sub(r"\s+", " ", _plain(inside)).strip()
+        if m.group(1) == "paragraph":
+            # run-in \\paragraph labels belong to their section; only the acknowledgements
+            # are a separate, visible part of the paper (decision recorded in PROGRESS.md)
+            if not re.match(r"acknowledg", title, re.I):
+                continue
+            title = title.rstrip(".:")
         if title:
             key.headings.append(title)
-    if "\\begin{abstract}" in body:
+    if has_abstract and not any(h.lower() == "abstract" for h in key.headings):
         key.headings.insert(0, "Abstract")
     if re.search(r"\\bibliography\{|\\begin\{thebibliography\}", body):
         key.headings.append("References")

@@ -27,6 +27,7 @@ def test_arxiv_paper(aid):
     print(rep)
     assert rep["status"] == "ok"
     assert rep["chunks_still_containing_arxiv_stamp"] == 0
+    assert rep["mixed_column_text"] == 0, rep["mixed_column_examples"]
     if rep["key_problem"]:
         # no LaTeX answer key (e.g. 1412.6980): only reader checks are possible
         assert len(rep["headings_found"]) > 0 and rep["front_matter_chunks"] < rep["chunks"]

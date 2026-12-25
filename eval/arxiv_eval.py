@@ -23,7 +23,7 @@ from research_assistant.ingest import sentence_rows
 from research_assistant.pdf_reader import read_pdf
 
 from .latex_key import build_key
-from .score import (arxiv_mentions, heading_scores, hyphen_scores_latex, order_scores, own_stamp_count,
+from .score import (arxiv_mentions, mixed_column_count, heading_scores, hyphen_scores_latex, order_scores, own_stamp_count,
                     page_scores)
 
 PAPERS = {
@@ -117,6 +117,8 @@ def evaluate_paper(aid: str) -> dict:
     pages = page_scores(str(pdf), [(s["original_text"], s["page"]) for s in sents])
     texts = [c.text for c in result.chunks]
     stamp_left = own_stamp_count(texts, aid)
+    mixed = mixed_column_count(str(pdf), [(h.text, h.page, h.page) for h in result.headings],
+                               [(p.text, p.page, p.page_end) for c in result.chunks for p in c.paragraphs])
     try:
         if not src.exists():
             raise FileNotFoundError(f"no LaTeX source folder {src}")
@@ -135,6 +137,7 @@ def evaluate_paper(aid: str) -> dict:
             "margin_lines_removed": len(result.removed_margin_lines),
             "chunks_still_containing_arxiv_stamp": stamp_left, "arxiv_mentions_kept": arxiv_mentions(texts),
             "hyphen_uncertain_marked": sum(d.uncertain for d in result.hyphen_decisions),
+            "mixed_column_text": mixed["count"], "mixed_column_examples": mixed["examples"],
         }
     heads = heading_scores(key.headings, [h.text for h in result.headings])
     order = order_scores(key.paragraphs, result.text)
@@ -152,6 +155,7 @@ def evaluate_paper(aid: str) -> dict:
         "reading_order_pairs": str(order["pair_order"]),
         "hyphen_repair_accuracy": str(hyph["accuracy"]), "hyphen_wrong": hyph["wrong"],
         "hyphen_uncertain_marked": hyph["uncertain"], "key_problem": "",
+        "mixed_column_text": mixed["count"], "mixed_column_examples": mixed["examples"],
         "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
         "margin_lines_removed": len(result.removed_margin_lines),
         "chunks_still_containing_arxiv_stamp": stamp_left,
@@ -183,13 +187,14 @@ def main(argv: list[str] | None = None) -> int:
         for k in ("heading_recall", "heading_precision", "paragraph_coverage", "reading_order_adjacent",
                   "reading_order_pairs", "hyphen_repair_accuracy", "hyphen_uncertain_marked",
                   "page_mapping_accuracy", "front_matter_chunks", "margin_lines_removed",
-                  "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept"):
+                  "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept", "mixed_column_text"):
             if k in rep:
                 print(f"  {k}: {rep[k]}")
         # every remaining mistake, even small ones
         for label, key in (("missing heading", "headings_missing"), ("extra heading", "headings_extra"),
                            ("out of order", "out_of_order"), ("paragraph not found", "paragraphs_not_found"),
-                           ("hyphen", "hyphen_wrong"), ("page", "page_wrong")):
+                           ("hyphen", "hyphen_wrong"), ("page", "page_wrong"),
+                           ("both columns", "mixed_column_examples")):
             for item in rep.get(key, []):
                 print(f"  {label}: {item}")
     if args.json:

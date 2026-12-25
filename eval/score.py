@@ -168,9 +168,15 @@ def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6
     wrong = []
     for text, page in sentences:
         ws = norm_words(text)
-        if len(ws) < window:
+        # take words until the probe holds 4 real words (3+ letters); equations and figure
+        # labels give short tokens that also appear on other pages
+        take, longs = 0, 0
+        while take < len(ws) and take < 12 and (take < window or longs < 4):
+            longs += len(ws[take]) >= 3
+            take += 1
+        if take < window or longs < 4:
             continue
-        probe = " " + " ".join(ws[:window]) + " "
+        probe = " " + " ".join(ws[:take]) + " "
         hits = [i + 1 for i, p in enumerate(pages) if probe in p]
         if len(hits) != 1:
             continue  # not found in raw text, or ambiguous
@@ -180,3 +186,69 @@ def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6
         else:
             wrong.append(f"stored p.{page}, raw text p.{hits[0]}: {text[:60]}")
     return {"accuracy": Score(correct, checked), "wrong": wrong}
+
+
+def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
+                       paragraphs: list[tuple[str, int, int]]) -> dict:
+    """Headings or paragraphs that hold text from both columns glued together.
+
+    Independent of the reader. Only pages set in two justified columns are checked: each
+    column must have a common edge (left column's left and right edges, right column's left
+    edge) shared by most of its lines. A pair is a body line of the left column and a body line
+    of the right column on the same row; if a heading or paragraph contains the end of the
+    left line followed straight by the start of the right line, the two columns were joined.
+    Figure labels and tables (lines off the column edges) are not counted.
+    """
+    from collections import Counter
+    from research_assistant.textmatch import compact
+    doc = pymupdf.open(pdf_path)
+    pairs: list[tuple[str, str, int]] = []
+    for pno, page in enumerate(doc, 1):
+        mid = page.rect.width / 2
+        lines = []
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                t = "".join(s["text"] for s in l["spans"]).strip()
+                if t and abs(l.get("dir", (1, 0))[1]) < 0.1:
+                    lines.append((l["bbox"], t))
+        left = [(bb, t) for bb, t in lines if bb[2] < mid]
+        right = [(bb, t) for bb, t in lines if bb[0] > mid]
+        if len(left) < 10 or len(right) < 10:
+            continue
+
+        def edge(vals):
+            c = Counter(round(v) for v in vals)
+            best = max(c, key=lambda x: c[x] + c.get(x - 1, 0) + c.get(x + 1, 0))
+            return best, c[best] + c.get(best - 1, 0) + c.get(best + 1, 0)
+
+        lx0, n1 = edge([bb[0] for bb, _ in left])
+        lx1, n2 = edge([bb[2] for bb, _ in left])
+        rx0, n3 = edge([bb[0] for bb, _ in right])
+        if min(n1, n3) < 8 or n2 < 5:
+            continue  # not two columns of text (each needs a common edge shared by 8+ lines)
+        lbody = [(bb, t) for bb, t in left if abs(bb[0] - lx0) <= 3 or abs(bb[2] - lx1) <= 3]
+        rbody = [(bb, t) for bb, t in right if abs(bb[0] - rx0) <= 15]
+        width = page.rect.width
+
+        def wide(group):  # columns of text have wide lines; table cells and figure labels are narrow
+            ws = sorted(bb[2] - bb[0] for bb, _ in group)
+            return bool(ws) and ws[len(ws) // 2] >= 0.3 * width
+
+        if not (wide(lbody) and wide(rbody)):
+            continue
+        for lb, lt in lbody:
+            for rb, rt in rbody:
+                overlap = min(lb[3], rb[3]) - max(lb[1], rb[1])
+                if overlap > 0.3 * min(lb[3] - lb[1], rb[3] - rb[1]):
+                    a, c = compact(lt)[-12:], compact(rt)[:12]
+                    if len(a) >= 6 and len(c) >= 6:
+                        pairs.append((a, c, pno))
+    doc.close()
+    bad = []
+    texts = [("heading",) + h for h in headings] + [("paragraph",) + p for p in paragraphs]
+    compacted = [(kind, t, p0, p1, compact(t)) for kind, t, p0, p1 in texts]
+    for a, c, pno in pairs:
+        for kind, t, p0, p1, ct in compacted:
+            if p0 <= pno <= p1 and a + c in ct:
+                bad.append(f"p.{pno} {kind}: ...{a}|{c}... in '{t[:60]}'")
+    return {"count": len(bad), "examples": bad, "pairs_checked": len(pairs)}

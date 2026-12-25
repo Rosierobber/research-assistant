@@ -464,3 +464,40 @@ def make_lines_pdf(path: str | Path, lines: list[str]) -> None:
         y += LEADING
     doc.save(str(path))
     doc.close()
+
+
+def make_glue_page(path: str | Path) -> dict:
+    """Two-column page like XGBoost p.6: a left-column heading ("4.2" + title) sits at almost the
+    same height as a right-column body line, and the right column has many indented equation
+    pieces (so its left edge is shared by few lines). Returns what the reader must produce."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    lx, rx = 54, 317
+    body = "the data are split into blocks and each block holds"
+    y = 80
+    for k in range(30):                                     # left column, justified-looking body
+        page.insert_text((lx, y), f"{body} {k:02d}", fontname=BODY_FONT, fontsize=9)
+        y += 11
+    hy = 80 + 11 * 30 + 8
+    page.insert_text((lx, hy), "4.2", fontname=BOLD_FONT, fontsize=11)
+    page.insert_text((lx + 27, hy), "Cache-aware Access", fontname=BOLD_FONT, fontsize=11)
+    y = hy + 16
+    for k in range(8):
+        page.insert_text((lx, y), f"{body} {k + 50}", fontname=BODY_FONT, fontsize=9)
+        y += 11
+    # right column: a sentence that crosses the heading's height, plus equation pieces
+    right = []
+    y = 80
+    for k in range(40):
+        if k % 3 == 1:                                     # an indented equation piece
+            page.insert_text((rx + 40 + (k % 5) * 9, y), f"x{k} = w{k} + b{k}  ({k})", fontname=BODY_FONT, fontsize=9)
+        else:
+            text = f"line {k} is a part of the right column sentence that goes"
+            page.insert_text((rx, y), text, fontname=BODY_FONT, fontsize=9)
+            right.append(text)
+        if abs(y - hy) < 6:
+            crossing = text if k % 3 != 1 else None
+        y += 11
+    doc.save(str(path))
+    doc.close()
+    return {"heading": "4.2 Cache-aware Access", "right_lines": right}

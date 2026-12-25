@@ -4,7 +4,7 @@ Build order is in SPEC.md. Each step stops for Rabia's approval.
 
 ## Step 1: Core and PDF reader (branch `claude/step-1-core-pdf-reader-3gql9v`)
 
-Status: fixes for review round 2 done; waiting for arXiv run 3 (11 papers) and approval.
+Status: fixes for review round 3 done and scored on all 11 arXiv papers; waiting for approval.
 
 ### What was built
 - `.gitignore` first: PDFs, .tex/.bib, .docx, CSVs, results/, figures/, images, audio,
@@ -147,6 +147,93 @@ columns, 30 laid out by MuPDF's HTML engine): paragraphs 2632/2632, headings 119
 3219/3219, reading order 2512/2512, sentence pages 10452/10452.
 arXiv run 3 is still needed: arxiv.org is still refused on the build machine, even after Rabia allowed it
 (the running session keeps its old network settings).
+
+### arXiv run 3 (coordinator, commit c057d8b, 11 papers)
+pytest with papers: 2 failed, 99 passed, 1 skipped. XGBoost headings 26/31 and CLIMB 18/22 (below 0.9);
+BERT order 101/104; extra headings in BERT (appendix title, two "Question:" lines), DenseNet
+("1. All layers ..."), XGBoost ("16 Figure 8: ..."), Acknowledgements in Transformer, DenseNet, CLIMB;
+XGBoost headings glued to right-column text; hyphens non-trivial, sum-ming, de-compressed, RE-ALNEWS;
+Adam pages 230/234; ViT 1 page error. Saved as eval/run3_c057d8b.* in the project folder.
+
+### Fixes after review round 3 (decisions with evidence)
+arxiv.org now opens from the build machine, so all 11 papers were downloaded and scored here.
+1. Text from two columns glued (XGBoost p.6, 11, 12): those pages were read as one column because the
+   right column holds many indented equation pieces, so few of its lines share its left edge. A page now
+   counts as one column only if neither the right column's left edge nor the left column's right edge is
+   shared. A section number is joined to a title only in the same column, never a caption.
+   Test: `test_heading_beside_right_column_line_stays_clean` (heading clean, every right-column line
+   complete and in order).
+2. New check, independent of the reader (`mixed_column_count`): on pages set in two columns, any heading
+   or paragraph holding the end of a left-column line followed straight by the start of the right-column
+   line on the same row. It finds 16 such places in c057d8b's output (XGBoost) and 0 now in all 11
+   papers. Test: `test_mixed_column_check_catches_glued_text`.
+3. CLIMB headings "3.1 73 Reference ..." and "C.2 ... methods." are accepted when their number follows
+   the previous heading and their font and size match other headings of the same level (taken from a first
+   look over the whole document). Test: `test_title_starting_with_a_number_and_title_with_full_stop`.
+4. Numbers must follow the section sequence (3.2 after 3.1 or 3, 4 after 3.x, A after numbers; one
+   skipped number allowed). This removes BERT "1. Question: ...", DenseNet "1. All layers ..." and
+   XGBoost "16 Figure 8: ...". Tests: `test_number_sequence`, `test_bold_list_items_are_not_headings`.
+5. BERT reading order, the 3 places (all answer-key errors, checked in the LaTeX source):
+   - "The standard pattern in many NLP models ..." and "During the fine-tuning stage, we simply plug in ..."
+     are inside `\eat{...}` in bert.tex; main.tex defines `\newcommand{\eat}[1]{\ignorespaces}`, so they
+     are never printed. The key now expands macros with arguments and drops text such macros discard.
+   - "Appendix for BERT: ..." is centred bold text in `\begin{center}` (appendix_main.tex), not a section.
+     The key leaked the word "center"; the reader called it a heading. Now centred unnumbered bold blocks
+     are not headings, and `\begin`/`\end` words no longer leak into the key.
+   Tests: `test_key_drops_text_inside_a_discarding_macro`, `test_centered_bold_title_is_not_a_heading`.
+6. Acknowledgements: a real visible heading, and the key was wrong. Transformer and DenseNet write
+   `\paragraph{Acknowledgements}`; CLIMB uses NeurIPS' `ack` environment, whose style file prints
+   `\section*{Acknowledgments and Disclosure of Funding}`. The key now counts acknowledgements written
+   with `\paragraph` and takes headings printed by style/class files (ack environment; XGBoost's
+   `\appendix` and `\keywords`, which print APPENDIX and Keywords in two-column mode). A heading printed
+   only under a condition the key cannot evaluate (XGBoost's empty CCS concepts) is left out.
+   Test: `test_key_takes_headings_printed_by_the_class`.
+7. Other key fixes: `\cite`/`\ref`/footnotes mark a gap instead of vanishing ("Lemma , we" vs "Lemma 2.4,
+   we"); settings commands (`\bibliography`, `\setlength`, ...) and the CCSXML block are dropped; a brace
+   after `\\` is no longer read as an escaped brace.
+8. Hyphens. Word-list threshold: "join if common (Zipf >= 3)" missed summing (2.91), decompressed (1.85),
+   nontrivial (2.29). Now a real English word (Zipf >= 1.5) is joined; a doubled consonant at the break
+   (sum-ming) is always joined; a capitalised word whose second part is not a word (RE-ALNEWS) is joined.
+   Evidence that no word-list threshold can separate the rest: preprocessing 2.05, defacto 2.11 and
+   relearn 2.34 (sources write pre-processing, de-facto, re-learn) sit between the joined cases above.
+   These 3 are now joined and marked uncertain. Test: `test_real_words_joined`.
+9. Page numbers: Adam is A4, and its page numbers sit at 91% of the height, just outside the 9% band.
+   A bare number a little further in is now removed only when printed number minus page index, and its
+   position, repeat across pages (so a section number alone on its line near the top stays).
+   Test: `test_a4_page_number_removed_section_number_kept`.
+   ViT p.18 and XGBoost p.11 were scorer errors: figure labels and equations made the 6-word probe match
+   another page (equations (17) and (20) are on p.11, where the reader put them). The page check now
+   takes words until the probe holds 4 words of 3+ letters.
+
+### arXiv run 4 (build machine, this commit, 11 papers)
+`python -m pytest -q` with the papers: `111 passed, 1 skipped` (skipped: Adam, whose arXiv source is only
+a PDF, so it has no LaTeX answer key; its reader checks pass).
+
+| Paper | Headings found | Headings correct | Paragraphs found | Order | Hyphens | Marked uncertain | Pages | Mixed-column text |
+|---|---|---|---|---|---|---|---|---|
+| ResNet 1512.03385 | 16/16 | 16/16 | 81/81 | 80/80 | 158/158 | 1 | 447/447 | 0 |
+| BERT 1810.04805 | 31/31 | 31/31 | 101/101 | 100/100 | 277/277 | 9 | 414/414 | 0 |
+| Transformer 1706.03762 | 26/26 | 26/26 | 62/62 | 61/61 | 12/13 | 2 | 282/282 | 0 |
+| Adam 1412.6980 | n/a | n/a | n/a | n/a | n/a | 2 | 224/224 | 0 |
+| VGG 1409.1556 | 24/24 | 24/24 | 76/76 | 75/75 | 45/46 | 1 | 270/270 | 0 |
+| U-Net 1505.04597 | 9/9 | 9/9 | 28/28 | 27/27 | 30/30 | 1 | 136/136 | 0 |
+| XGBoost 1603.02754 | 33/33 | 33/33 | 88/88 | 87/87 | 134/136 | 5 | 413/413 | 0 |
+| ViT 2010.11929 | 34/34 | 34/34 | 70/70 | 69/69 | 54/54 | 2 | 411/411 | 0 |
+| RoBERTa 1907.11692 | 28/28 | 28/28 | 75/75 | 74/74 | 190/190 | 10 | 330/330 | 0 |
+| DenseNet 1608.06993 | 13/13 | 13/13 | 58/58 | 57/57 | 147/148 | 4 | 301/301 | 0 |
+| CLIMB 2505.17451 | 23/23 | 23/23 | 60/60 | 59/59 | 22/22 | 2 | 417/417 | 0 |
+
+Every remaining mistake (5, all hyphens, all marked uncertain in the database):
+- Transformer p.10 Berkeley-|Parser -> Berkeley-Parser; source writes BerkeleyParser.
+- VGG p.2 pre-|processing -> preprocessing; source writes pre-processing.
+- XGBoost p.1 de-|facto -> defacto; source writes de-facto.
+- XGBoost p.7 pre-|fecthing -> prefecthing; source writes pre-fecthing (a typo for prefetching).
+- DenseNet p.2 re-|learn -> relearn; source writes re-learn.
+Search and the checkers treat the joined, hyphenated and spaced forms as the same (textmatch), so these
+cannot change a result. Full output: eval/run4_<commit>.txt and .json in the project folder.
+
+Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
+order 2512/2512, sentence pages 10450/10450.
 
 ### Broken / not done
 - The arXiv check cannot run on the build machine (arxiv.org is blocked there).
