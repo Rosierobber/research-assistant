@@ -26,7 +26,14 @@ from .latex_key import build_key
 from .score import (arxiv_mentions, heading_scores, hyphen_scores_latex, order_scores, own_stamp_count,
                     page_scores)
 
-PAPERS = {"1512.03385": "ResNet", "1810.04805": "BERT", "1706.03762": "Transformer"}
+PAPERS = {
+    # the three papers named in SPEC.md
+    "1512.03385": "ResNet", "1810.04805": "BERT", "1706.03762": "Transformer",
+    # unseen papers added after review round 2 (different templates: ICLR, LNCS, ACM, ...)
+    "1412.6980": "Adam", "1409.1556": "VGG", "1505.04597": "U-Net", "1603.02754": "XGBoost",
+    "2010.11929": "ViT", "1907.11692": "RoBERTa", "1608.06993": "DenseNet", "2505.17451": "CLIMB",
+}
+SPEC_PAPERS = ["1512.03385", "1810.04805", "1706.03762"]
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "eval_data"
 
@@ -45,9 +52,9 @@ def _size(url: str) -> int | None:
         return None
 
 
-def download(assume_yes: bool = False) -> bool:
+def download(assume_yes: bool = False, papers: list[str] | None = None) -> bool:
     plan = []
-    for aid in PAPERS:
+    for aid in (papers or list(PAPERS)):
         for kind, url in _urls(aid).items():
             plan.append((aid, kind, url, _size(url)))
     print("These files will be downloaded into eval_data/ (never committed):")
@@ -103,27 +110,48 @@ def _unpack_source(blob: bytes, dest: Path) -> None:
 def evaluate_paper(aid: str) -> dict:
     pdf = DATA / aid / "paper.pdf"
     src = DATA / aid / "src"
-    if not pdf.exists() or not src.exists():
-        raise FileNotFoundError(f"Missing {pdf} or {src}. Run with --download first.")
-    key = build_key(src)
+    if not pdf.exists():
+        raise FileNotFoundError(f"Missing {pdf}. Run with --download first.")
     result = read_pdf(pdf)
     _, sents = sentence_rows("eval", result)
-    heads = heading_scores(key.headings, [h.text for h in result.headings])
-    order = order_scores(key.paragraphs, result.text)
-    hyph = hyphen_scores_latex(result.hyphen_decisions, key.words, key.hyphenated, key.source_text)
     pages = page_scores(str(pdf), [(s["original_text"], s["page"]) for s in sents])
     texts = [c.text for c in result.chunks]
     stamp_left = own_stamp_count(texts, aid)
+    try:
+        if not src.exists():
+            raise FileNotFoundError(f"no LaTeX source folder {src}")
+        key = build_key(src)
+        key_problem = "" if key.headings and key.paragraphs else "LaTeX source gave no headings or paragraphs"
+    except (FileNotFoundError, OSError) as exc:
+        key, key_problem = None, str(exc)
+    if key_problem:
+        return {
+            "paper": PAPERS[aid], "arxiv_id": aid, "status": result.status, "pages": result.page_count,
+            "two_column_pages": sum(1 for p in result.pages if p.columns == 2),
+            "chunks": len(result.chunks), "sentences": len(sents), "key_problem": key_problem,
+            "headings_found": [h.text for h in result.headings],
+            "front_matter_chunks": sum(c.section == "Front matter" for c in result.chunks),
+            "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
+            "margin_lines_removed": len(result.removed_margin_lines),
+            "chunks_still_containing_arxiv_stamp": stamp_left, "arxiv_mentions_kept": arxiv_mentions(texts),
+            "hyphen_uncertain_marked": sum(d.uncertain for d in result.hyphen_decisions),
+        }
+    heads = heading_scores(key.headings, [h.text for h in result.headings])
+    order = order_scores(key.paragraphs, result.text)
+    hyph = hyphen_scores_latex(result.hyphen_decisions, key.words, key.hyphenated, key.source_text)
     return {
         "paper": PAPERS[aid], "arxiv_id": aid, "status": result.status, "pages": result.page_count,
         "two_column_pages": sum(1 for p in result.pages if p.columns == 2),
         "chunks": len(result.chunks), "sentences": len(sents),
         "heading_recall": str(heads["recall"]), "heading_precision": str(heads["precision"]),
         "headings_missing": heads["missing"], "headings_extra": heads["extra"],
-        "paragraph_coverage": str(order["coverage"]),
+        "front_matter_chunks": sum(c.section == "Front matter" for c in result.chunks),
+        "paragraph_coverage": str(order["coverage"]), "paragraphs_not_found": order["not_found"],
+        "out_of_order": order["out_of_order"],
         "reading_order_adjacent": str(order["adjacent_order"]),
         "reading_order_pairs": str(order["pair_order"]),
         "hyphen_repair_accuracy": str(hyph["accuracy"]), "hyphen_wrong": hyph["wrong"],
+        "hyphen_uncertain_marked": hyph["uncertain"], "key_problem": "",
         "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
         "margin_lines_removed": len(result.removed_margin_lines),
         "chunks_still_containing_arxiv_stamp": stamp_left,
@@ -136,11 +164,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--yes", action="store_true", help="do not ask before downloading")
     ap.add_argument("--json", help="write the scores to this file")
+    ap.add_argument("--papers", nargs="*", help="arXiv ids to score (default: all)")
     args = ap.parse_args(argv)
-    if args.download and not download(args.yes):
+    if args.download and not download(args.yes, args.papers):
         return 1
     reports = []
-    for aid in PAPERS:
+    for aid in (args.papers or list(PAPERS)):
         try:
             rep = evaluate_paper(aid)
         except FileNotFoundError as exc:
@@ -149,16 +178,20 @@ def main(argv: list[str] | None = None) -> int:
         reports.append(rep)
         print(f"\n== {rep['paper']} ({aid}) status={rep['status']} pages={rep['pages']} "
               f"two-column pages={rep['two_column_pages']}")
+        if rep["key_problem"]:
+            print(f"  no usable answer key: {rep['key_problem']}")
         for k in ("heading_recall", "heading_precision", "paragraph_coverage", "reading_order_adjacent",
-                  "reading_order_pairs", "hyphen_repair_accuracy", "page_mapping_accuracy",
-                  "margin_lines_removed", "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept"):
-            print(f"  {k}: {rep[k]}")
-        if rep["headings_missing"]:
-            print(f"  missing headings: {rep['headings_missing']}")
-        if rep["headings_extra"]:
-            print(f"  extra headings: {rep['headings_extra']}")
-        for w in rep["hyphen_wrong"]:
-            print(f"  hyphen: {w}")
+                  "reading_order_pairs", "hyphen_repair_accuracy", "hyphen_uncertain_marked",
+                  "page_mapping_accuracy", "front_matter_chunks", "margin_lines_removed",
+                  "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept"):
+            if k in rep:
+                print(f"  {k}: {rep[k]}")
+        # every remaining mistake, even small ones
+        for label, key in (("missing heading", "headings_missing"), ("extra heading", "headings_extra"),
+                           ("out of order", "out_of_order"), ("paragraph not found", "paragraphs_not_found"),
+                           ("hyphen", "hyphen_wrong"), ("page", "page_wrong")):
+            for item in rep.get(key, []):
+                print(f"  {label}: {item}")
     if args.json:
         Path(args.json).write_text(json.dumps(reports, indent=2), encoding="utf-8")
     return 0

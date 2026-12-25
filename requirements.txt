@@ -1,4 +1,5 @@
 # Step 1 needs only these. Later steps add chromadb, ollama, onnxruntime, streamlit.
 pymupdf>=1.24
 pyyaml>=6.0
+wordfreq>=3.0     # offline English word list for hyphen repair (about 59 MB download with its helpers; ask before installing)
 pytest>=8.0

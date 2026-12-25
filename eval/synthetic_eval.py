@@ -33,8 +33,11 @@ def main(argv=None) -> int:
             if i % 4 == 3:  # every 4th paper: MuPDF's own HTML layout engine, justified text
                 key = make_story_paper(pdf, seed=100 + i, columns=columns, sections=4 + i % 5)
             else:
+                styles = [dict(), dict(heading_style="smallcaps"), dict(heading_style="numline"),
+                          dict(sub_style="italic"), dict(abstract_style="runin"),
+                          dict(appendix_title="Appendix for a Synthetic Study of Reading Order in Documents")]
                 key = make_paper(pdf, seed=100 + i, columns=columns, sections=4 + i % 5,
-                                 para_gap=8.0 if i % 3 == 0 else 0.0)
+                                 para_gap=8.0 if i % 3 == 0 else 0.0, **styles[i % len(styles)])
             r = read_pdf(pdf)
             paras = [p for c in r.chunks if c.section != "Front matter" for p in c.paragraphs]
             got = {p.text for p in paras}
@@ -60,7 +63,7 @@ def main(argv=None) -> int:
             ps = page_scores(str(pdf), [(s["original_text"], s["page"]) for s in sents])
             tot["sentence_page"][0] += ps["accuracy"].found
             tot["sentence_page"][1] += ps["accuracy"].total
-    print(f"Synthetic papers: {args.papers} (half two-column, half one-column; "
+    print(f"Synthetic papers: {args.papers} (half two-column, half one-column; heading styles: bold, small caps, number on its own line, italic, run-in, long appendix title; "
           f"{args.papers // 4} made by MuPDF's HTML layout engine)")
     for k, (f, t) in tot.items():
         print(f"  {k}: {Score(f, t)}")

@@ -16,6 +16,7 @@ treated as data only.
 from __future__ import annotations
 
 import bisect
+from functools import lru_cache
 import math
 import re
 import unicodedata
@@ -74,6 +75,9 @@ class Line:
     page: int  # 1-based PDF page index
     block: int
     col: str = "full"  # "left", "right" or "full"
+    max_size: float = 0.0     # largest span size on the line (small caps: the big letters)
+    italic: bool = False
+    bold_prefix: str = ""     # leading bold text, for run-in headings such as "Abstract."
 
 
 @dataclass
@@ -130,6 +134,7 @@ class HyphenDecision:
     right: str
     result: str
     rule: str
+    uncertain: bool = False  # the PDF alone cannot settle it (e.g. BerkeleyParser, re-learn)
 
 
 @dataclass
@@ -171,6 +176,13 @@ def _is_bold(span: dict) -> bool:
         return True
     font = span.get("font", "").lower()
     return any(k in font for k in ("bold", "cmbx", "black", "heavy", "semibold", "-medi", "demi"))
+
+
+def _is_italic(span: dict) -> bool:
+    if span.get("flags", 0) & 2:
+        return True
+    font = span.get("font", "").lower()
+    return any(k in font for k in ("italic", "oblique", "-ital", "cmti", "-it"))
 
 
 def _margin_key(text: str) -> str:
@@ -308,7 +320,7 @@ def _extract_page(page: "pymupdf.Page", pno: int, cfg: dict[str, Any]) -> tuple[
                 lines.append(Line(text, *line["bbox"], size=0, bold=False, page=pno, block=bno, col="rotated"))
                 continue
             weights: Counter = Counter()
-            bold_chars = 0
+            bold_chars = italic_chars = 0
             total = 0
             for s in spans:
                 n = len(s["text"].strip())
@@ -316,11 +328,24 @@ def _extract_page(page: "pymupdf.Page", pno: int, cfg: dict[str, Any]) -> tuple[
                 total += n
                 if _is_bold(s):
                     bold_chars += n
+                if _is_italic(s):
+                    italic_chars += n
             size = weights.most_common(1)[0][0] if weights else 0
+            max_size = max((round(s.get("size", 0), 1) for s in spans if s["text"].strip()), default=0)
+            prefix = ""
+            for s in spans:
+                if not s["text"].strip():
+                    prefix += s["text"]
+                    continue
+                if not _is_bold(s):
+                    break
+                prefix += s["text"]
             chars += len(text.replace(" ", ""))
             x0, y0, x1, y1 = line["bbox"]
             lines.append(Line(text, x0, y0, x1, y1, size=size, bold=total > 0 and bold_chars >= 0.8 * total,
-                              page=pno, block=bno))
+                              page=pno, block=bno, max_size=max_size,
+                              italic=total > 0 and italic_chars >= 0.8 * total,
+                              bold_prefix=_clean(prefix).strip()))
 
     area = max(page.rect.width * page.rect.height, 1)
     cover = 0.0
@@ -396,7 +421,10 @@ def _merge_row(row: list[Line]) -> Line:
     first = row[0]
     return Line(" ".join(piece.text for piece in row), min(l.x0 for l in row), min(l.y0 for l in row),
                 max(l.x1 for l in row), max(l.y1 for l in row), size=weights.most_common(1)[0][0],
-                bold=all(l.bold for l in row), page=first.page, block=first.block, col=first.col)
+                bold=all(l.bold for l in row), page=first.page, block=first.block, col=first.col,
+                max_size=max(l.max_size for l in row), italic=all(l.italic for l in row),
+                bold_prefix=first.bold_prefix if not first.bold else " ".join(
+                    l.text for l in row if l.bold))
 
 
 def _same_row(a: Line, b: Line) -> bool:
@@ -546,13 +574,41 @@ def _vocabulary(lines: list[Line]) -> Vocabulary:
     return Vocabulary(words, hyph, {_stem(w) for w in words})
 
 
+COMMON_ZIPF = 3.0   # wordfreq Zipf value of an everyday word (3 = once per million words)
+REAL_ZIPF = 1.5     # still a real, if rare, English word
+
+
+@lru_cache(maxsize=50000)
+def zipf(word: str) -> float:
+    """How common an English word is, from the free offline wordfreq list (0 if unknown).
+
+    Returns 0 for every word if wordfreq is not installed; the document's own
+    words are always checked first.
+    """
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:
+        return 0.0
+    return zipf_frequency(word.lower(), "en")
+
+
+def word_list_available() -> bool:
+    try:
+        import wordfreq  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def _join_hyphen(left_line: str, right_line: str, vocab: Vocabulary,
                  page: int, decisions: list[HyphenDecision]) -> tuple[str, bool]:
     """Join two lines when the first ends in a hyphen.
 
-    Decides from words used elsewhere in the same document (no word list is
-    built in). Returns (joined text, handled); handled is False when the lines
-    should be joined with a normal space instead.
+    Order of evidence: (1) how this document writes the word elsewhere,
+    (2) the offline English word list, (3) a default. No word is hard-coded.
+    Cases the PDF cannot settle are marked uncertain.
+    Returns (joined text, handled); handled is False when the lines should be
+    joined with a normal space instead.
     """
     m_left = re.search(r"([A-Za-z]+)-$", left_line)
     if not m_left:
@@ -570,31 +626,46 @@ def _join_hyphen(left_line: str, right_line: str, vocab: Vocabulary,
     hyph_count = vocab.hyphenated.get(hyphenated, 0)
     if full_hyph != hyphenated:
         hyph_count += vocab.hyphenated.get(full_hyph, 0)
+    joined_count = vocab.count(joined)
 
-    def done(keep: bool, rule: str) -> tuple[str, bool]:
+    def done(keep: bool, rule: str, uncertain: bool = False) -> tuple[str, bool]:
         if keep:
-            decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", rule))
+            decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", rule, uncertain))
             return left_line + right_line, True
-        decisions.append(HyphenDecision(page, a, b, a + b, rule))
+        decisions.append(HyphenDecision(page, a, b, a + b, rule, uncertain))
         return left_line[:-1] + right_line, True
 
-    if not b[0].islower():
-        # PAS-CAL -> PASCAL when the whole word appears elsewhere; ResNet-50, Multi-Head stay
-        if b[0].isalpha() and vocab.count(joined) > hyph_count:
-            return done(False, "join: capital word seen unhyphenated in this document")
-        return done(True, "keep: next starts with capital or digit")
-    if "-" in left_tok or "-" in right_tok or vocab.hyphenated.get(full_hyph, 0):
-        return done(True, "keep: part of a hyphenated compound")
-    joined_count = vocab.count(joined)
+    # 1. the document itself
+    if b[0].isdigit():
+        return done(True, "keep: next starts with a digit")          # ResNet-50
+    if "-" in left_tok or "-" in right_tok:
+        return done(True, "keep: part of a longer hyphenated compound")  # state-of-|the-art
     if joined_count > hyph_count:
-        return done(False, "join: word seen unhyphenated in this document")
-    if hyph_count > 0:
-        return done(True, "keep: compound seen hyphenated in this document")
-    if vocab.knows(joined):
-        return done(False, "join: a form of the word is used in this document")
+        return done(False, "join: written as one word more often in this document")
+    if hyph_count > joined_count:
+        return done(True, "keep: written with a hyphen more often in this document")
+    tie = joined_count > 0  # both forms used equally often
+    if not tie and vocab.knows(joined):
+        return done(False, "join: another form of the word is used in this document")
+
+    # 2. the offline English word list
+    zj = zipf(joined)
+    capital = not b[0].islower()
+    if zj >= COMMON_ZIPF:
+        return done(False, "join: common English word", uncertain=tie)
+    halves_common = (len(a) >= 2 and len(b) >= 2 and zipf(a) >= COMMON_ZIPF and zipf(b) >= COMMON_ZIPF)
+    if capital:
+        # Multi-Head, Berkeley-Parser: a capital after the break; cannot be settled from the PDF
+        return done(True, "keep: capital after the break, not settled", uncertain=True)
+    if halves_common:
+        return done(True, "keep: joined word not common, both halves are common words",
+                    uncertain=tie or zj >= REAL_ZIPF)
     if len(a) >= 3 and len(b) >= 3 and vocab.knows(a) and vocab.knows(b):
-        return done(True, "keep: joined word unknown, both halves are words in this document")
-    return done(False, "join: default for line-end hyphen")
+        return done(True, "keep: joined word unknown, both halves are words in this document",
+                    uncertain=tie or zj >= REAL_ZIPF)
+    if zj >= REAL_ZIPF:
+        return done(False, "join: English word (rare)", uncertain=tie)
+    return done(False, "join: default for line-end hyphen", uncertain=True)
 
 
 # ----------------------------------------------------------------- headings
@@ -621,32 +692,66 @@ def _heading_info(text: str) -> tuple[str, str, int] | None:
     return None
 
 
-def _looks_like_title(text: str) -> bool:
+def _looks_like_title(text: str, max_words: int = 8) -> bool:
     t = text.strip()
     words = t.split()
-    if not 1 <= len(words) <= 8 or t.endswith((".", ",", ";", ":")):
+    if not 1 <= len(words) <= max_words or t.endswith((".", ",", ";", ":")):
         return False
-    if not re.match(r"[A-Z]", t) or re.match(r"^(?:Figure|Fig\.|Table|Algorithm)\b", t):
+    if not re.match(r"[A-Z\u201c\"]", t) or re.match(r"^(?:Figure|Fig\.|Table|Algorithm)\b", t):
         return False
     letters = sum(c.isalpha() for c in t)
-    return letters >= 0.8 * len(t.replace(" ", ""))
+    return letters >= 0.75 * len(t.replace(" ", ""))
+
+
+def _caps(text: str) -> bool:
+    """ALL CAPS or small caps (small caps come out of the PDF as capitals)."""
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) >= 3 and sum(c.isupper() for c in letters) >= 0.85 * len(letters)
+
+
+def _style(ln: Line) -> tuple[bool, bool, float]:
+    """What a heading looks like: bold, caps, size of its biggest letters."""
+    m = _NUMBERED.match(ln.text.strip())
+    title = m.group("title") if m else ln.text
+    return ln.bold, _caps(title), round(ln.max_size or ln.size, 1)
 
 
 def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
-                     section_sizes: set[float] | None = None) -> tuple[str, str, int] | None:
-    if not ln.bold:
-        return None
-    if ln.size < body_size - 0.6:
-        return None
+                     section_styles: set[tuple[bool, bool, float]] | None = None,
+                     spaced: bool = False) -> tuple[str, str, int] | None:
+    """A heading is recognised by its numbering or name, plus how it looks:
+    bold, bigger than body text, ALL CAPS / small caps, italic (numbered
+    subsections only) or set apart by extra space above it."""
+    top = ln.max_size or ln.size
+    if top < body_size - 0.6:
+        return None  # smaller than body text: captions, tables, footnotes
     info = _heading_info(ln.text)
-    if info and re.match(r"^[A-Z]", info[0]) and not seen_numeric:
-        return None  # "A ..." before any numbered section is a title or sentence, not appendix A
-    if info is None and seen_numeric and section_sizes and ln.size > body_size + 0.5:
+    if info:
+        num, title, level = info
+        if re.match(r"^[A-Z]", num) and not seen_numeric:
+            return None  # "A ..." before any numbered section is a title or sentence, not appendix A
+        if ln.bold or top >= body_size + 1.0:
+            return info
+        if _caps(title) and sum(c.isalpha() for c in title) >= 4:
+            return info  # small caps or ALL CAPS, e.g. "1 INTRODUCTION"
+        if num and "." in num and ln.italic:
+            return info  # e.g. "3.3.1 Weighted quantile sketch" in italics
+        if num and spaced and len(title.split()) <= 10:
+            return info  # plain numbered line set apart by space
+        return None
+    if seen_numeric and section_styles and _looks_like_title(ln.text, max_words=16):
         # unnumbered heading in the same style as the numbered sections (e.g. an appendix
-        # section written with \section*): same bold size, short, title-like
-        if any(abs(ln.size - s) <= 0.3 for s in section_sizes) and _looks_like_title(ln.text):
-            return "", ln.text.strip(), 1
-    return info
+        # section written with \section*): same bold / caps / size, short, title-like
+        bold, caps, size = _style(ln)
+        if (bold or caps) and size > body_size + 0.5:
+            for b, c, sz in section_styles:
+                if b == bold and c == caps and abs(sz - size) <= 0.3:
+                    return "", ln.text.strip(), 1
+    return None
+
+
+_NUMBER_ONLY = re.compile(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-H](?:\.\d{1,2}){0,3})\.?$")
+_RUN_IN = {"abstract", "acknowledgments", "acknowledgements", "acknowledgment", "acknowledgement"}
 
 
 # ----------------------------------------------------------------- assembly
@@ -715,35 +820,89 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
     def short_end(ln: Line) -> bool:
         k = (ln.page, ln.col)
         width = col_right.get(k, ln.x1) - col_left.get(k, ln.x0)
-        return justified.get(k, False) and col_right[k] - ln.x1 > 0.08 * max(width, 1)
+        return justified.get(k, False) and col_right[k] - ln.x1 > max(0.03 * width, 1.5 * max(ln.size, 1))
 
     def indented(ln: Line) -> bool:
         return ln.x0 - col_left.get((ln.page, ln.col), ln.x0) > 0.8 * max(ln.size, 1)
 
     seen_numeric = False
-    section_sizes: set[float] = set()  # sizes of numbered top-level headings seen so far
+    section_styles: set[tuple[bool, bool, float]] = set()  # looks of numbered top-level headings
+
+    def is_spaced(k: int) -> bool:
+        if k == 0:
+            return False
+        a, b = lines[k - 1], lines[k]
+        if a.page != b.page or a.col != b.col:
+            return False
+        usual = pitch.get((b.page, b.col), 1.2 * max(b.size, 1))
+        return b.y0 - a.y0 > 1.5 * usual
+
+    def heading_at(k: int):
+        return _is_heading_line(lines[k], body_size, seen_numeric, section_styles, is_spaced(k))
+
     i = 0
     while i < len(lines):
         ln = lines[i]
-        info = _is_heading_line(ln, body_size, seen_numeric, section_sizes)
+        info = heading_at(i)
+        j = i + 1
+        # section number printed as its own line, title on the next line
+        if not info and _NUMBER_ONLY.match(ln.text.strip()) and i + 1 < len(lines):
+            nxt = lines[i + 1]
+            if nxt.page == ln.page and 0 <= nxt.y0 - ln.y0 < 2.5 * max(ln.size, nxt.size, 1):
+                joined = Line(ln.text.strip().rstrip(".") + " " + nxt.text, min(ln.x0, nxt.x0), ln.y0,
+                              max(ln.x1, nxt.x1), nxt.y1, size=nxt.size, bold=nxt.bold, page=nxt.page,
+                              block=nxt.block, col=nxt.col, max_size=max(ln.max_size, nxt.max_size),
+                              italic=nxt.italic)
+                info = _is_heading_line(joined, body_size, seen_numeric, section_styles, is_spaced(i))
+                if info:
+                    ln = joined
+                    j = i + 2
+        # run-in heading at the start of a paragraph, e.g. "Abstract. We present ..."
+        if not info and ln.bold_prefix and not ln.bold:
+            name = ln.bold_prefix.rstrip(".:\u2014- ").strip()
+            if name.lower() in _RUN_IN and ln.text.startswith(ln.bold_prefix):
+                flush_chunk()
+                number, title, level = "", name, 1
+                section = name
+                result.headings.append(Heading(text=name, number="", title=name, level=1, page=ln.page))
+                rest = ln.text[len(ln.bold_prefix):].strip()
+                ln = Line(rest, ln.x0, ln.y0, ln.x1, ln.y1, size=ln.size, bold=False, page=ln.page,
+                          block=ln.block, col=ln.col, max_size=ln.max_size, italic=ln.italic)
+                lines[i] = ln
+                prev = None
+                if not rest:
+                    i += 1
+                    continue
         if info:
-            # a heading may wrap onto a second bold line of the same size
+            # a heading may wrap onto further lines in the same style
             text = ln.text
-            j = i + 1
-            while (j < len(lines) and lines[j].bold and abs(lines[j].size - ln.size) < 0.6
-                   and lines[j].page == ln.page and lines[j].col == ln.col
-                   and 0 <= lines[j].y0 - ln.y1 < 1.2 * max(ln.size, 1)
-                   and len(text) + len(lines[j].text) < 120 and not _is_heading_line(lines[j], body_size, seen_numeric, section_sizes)):
+            style = _style(ln)
+            def same_style(nxt: Line) -> bool:
+                if nxt.bold != ln.bold or abs((nxt.max_size or nxt.size) - style[2]) >= 0.6:
+                    return False
+                if ln.bold:
+                    return True
+                # not bold: only small caps / ALL CAPS or italic headings can wrap, in the same look
+                return (style[1] or ln.italic) and _caps(nxt.text) == style[1] and nxt.italic == ln.italic
+
+            while (j < len(lines) and lines[j].page == ln.page and lines[j].col == ln.col
+                   and same_style(lines[j])
+                   and -0.5 * max(ln.size, 1) <= lines[j].y0 - lines[j - 1].y1 < 1.2 * max(ln.size, 1)
+                   and len(text) + len(lines[j].text) < 160):
+                nxt_info = heading_at(j)
+                if nxt_info and nxt_info[0]:
+                    break  # the next line is a numbered heading of its own
                 text = text + " " + lines[j].text
                 j += 1
-            info = _heading_info(text) or (("", text.strip(), 1) if info[0] == "" and text != ln.text
-                                           and _looks_like_title(text) else info)
+            if text != ln.text:
+                info = _heading_info(text) or (("", text.strip(), 1) if info[0] == ""
+                                               and _looks_like_title(text, max_words=20) else info)
             flush_chunk()
             number, title, level = info
             if re.match(r"^\d", number):
                 seen_numeric = True
                 if level == 1:
-                    section_sizes.add(ln.size)
+                    section_styles.add(_style(ln))
             section = title if not number else f"{number} {title}"
             result.headings.append(Heading(text=text, number=number, title=title, level=level, page=ln.page))
             prev = None

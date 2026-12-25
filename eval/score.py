@@ -57,33 +57,54 @@ def heading_scores(key: list[str], got: list[str]) -> dict:
 
 
 def order_scores(key_paragraphs: list[str], got_text: str, window: int = 6) -> dict:
-    got = " " + " ".join(norm_words(got_text)) + " "
+    """Where each key paragraph is found in the reader's text, and whether they come in order.
+
+    Matching ignores hyphens, spaces and case (see research_assistant.textmatch), so a
+    hyphen repair can never move an anchor. Each paragraph is placed at the median of up to
+    three unique 40-character anchors, so one stray match cannot misplace it.
+    """
+    from research_assistant.textmatch import compact
+    got = compact(got_text)
     positions: list[int] = []
+    placed: list[str] = []
     found = 0
     for para in key_paragraphs:
-        pos = None
+        hits: list[int] = []
         for seg in para.split(MATH_MARK):
-            ws = norm_words(seg)
-            for start in range(0, max(len(ws) - window + 1, 0)):
-                probe = " " + " ".join(ws[start:start + window]) + " "
+            sc = compact(seg)
+            size = min(40, len(sc))
+            if size < 20:
+                continue  # too short to place reliably
+            for start in range(0, len(sc) - size + 1, 10):
+                probe = sc[start:start + size]
                 idx = got.find(probe)
                 if idx >= 0 and got.find(probe, idx + 1) < 0:  # unique match only
-                    pos = idx
+                    hits.append(idx - start)  # estimated start of the paragraph
+                if len(hits) >= 3:
                     break
-            if pos is not None:
+            if len(hits) >= 3:
                 break
-        if pos is not None:
+        if hits:
             found += 1
-            positions.append(pos)
-    adjacent = sum(1 for a, b in zip(positions, positions[1:]) if b > a)
+            positions.append(sorted(hits)[len(hits) // 2])
+            placed.append(para)
+    adjacent = 0
+    out_of_order: list[str] = []
+    for k, (a, b) in enumerate(zip(positions, positions[1:])):
+        if b > a:
+            adjacent += 1
+        else:
+            out_of_order.append(f"after '{placed[k][:50]}...' came '{placed[k + 1][:50]}...'")
     pairs = concordant = 0
     for i in range(len(positions)):
         for j in range(i + 1, len(positions)):
             pairs += 1
             concordant += positions[j] > positions[i]
+    missing = [p[:60] for p in key_paragraphs if p not in placed]
     return {"coverage": Score(found, len(key_paragraphs)),
             "adjacent_order": Score(adjacent, max(len(positions) - 1, 0)),
-            "pair_order": Score(concordant, pairs)}
+            "pair_order": Score(concordant, pairs),
+            "out_of_order": out_of_order, "not_found": missing}
 
 
 def own_stamp_count(texts: list[str], arxiv_id: str) -> int:
@@ -128,8 +149,10 @@ def hyphen_scores_latex(decisions, key_words: set[str], key_hyph: set[str], sour
             correct += 1
         else:
             note = f"; source has {source_forms(d.left, d.right, source_text)}" if source_text else ""
-            wrong.append(f"p.{d.page}: {d.left}-|{d.right} -> {d.result} (key expects: {expected}{note})")
-    return {"accuracy": Score(correct, total), "wrong": wrong[:20]}
+            flag = " [marked uncertain]" if getattr(d, "uncertain", False) else ""
+            wrong.append(f"p.{d.page}: {d.left}-|{d.right} -> {d.result} (key expects: {expected}{note}){flag}")
+    uncertain = sum(1 for d in decisions if getattr(d, "uncertain", False))
+    return {"accuracy": Score(correct, total), "wrong": wrong, "uncertain": uncertain}
 
 
 def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6) -> dict:
@@ -156,4 +179,4 @@ def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6
             correct += 1
         else:
             wrong.append(f"stored p.{page}, raw text p.{hits[0]}: {text[:60]}")
-    return {"accuracy": Score(correct, checked), "wrong": wrong[:10]}
+    return {"accuracy": Score(correct, checked), "wrong": wrong}

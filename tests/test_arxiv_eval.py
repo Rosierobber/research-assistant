@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from eval.arxiv_eval import DATA, PAPERS, evaluate_paper
+from eval.arxiv_eval import DATA, PAPERS, SPEC_PAPERS, evaluate_paper
 
 pytestmark = pytest.mark.arxiv
 
@@ -19,12 +19,18 @@ def _rate(s: str) -> float:
 
 @pytest.mark.parametrize("aid", list(PAPERS))
 def test_arxiv_paper(aid):
-    if not (DATA / aid / "paper.pdf").exists() or not (DATA / aid / "src").exists():
-        pytest.skip(f"{PAPERS[aid]} not downloaded (run: python -m eval.arxiv_eval --download)")
+    if not (DATA / aid / "paper.pdf").exists():
+        if aid in SPEC_PAPERS:
+            pytest.skip(f"{PAPERS[aid]} not downloaded (run: python -m eval.arxiv_eval --download)")
+        pytest.skip(f"{PAPERS[aid]} not downloaded (extra paper)")
     rep = evaluate_paper(aid)
     print(rep)
     assert rep["status"] == "ok"
     assert rep["chunks_still_containing_arxiv_stamp"] == 0
+    if rep["key_problem"]:
+        # no LaTeX answer key (e.g. 1412.6980): only reader checks are possible
+        assert len(rep["headings_found"]) > 0 and rep["front_matter_chunks"] < rep["chunks"]
+        pytest.skip(f"{PAPERS[aid]}: no usable LaTeX key ({rep['key_problem']}); reader checks passed")
     assert _rate(rep["heading_recall"]) >= 0.9
     assert _rate(rep["paragraph_coverage"]) >= 0.8
     assert _rate(rep["reading_order_adjacent"]) >= 0.95

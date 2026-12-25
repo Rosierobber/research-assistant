@@ -126,10 +126,94 @@ class Layout:
         self.page.insert_text(((PAGE_W - w) / 2, TOP + 16), text, fontname=BOLD_FONT, fontsize=16)
         self.top = self.y = TOP + 50
 
-    def heading(self, text: str) -> None:
+    def heading(self, text: str, style: str = "bold") -> None:
+        """Draw a heading. Styles:
+        bold      - bold 11 pt (default)
+        smallcaps - not bold, small caps: capitals 12/9.6 pt for sections, 10/8 pt for subsections
+                    (ICLR style, like VGG and ViT); the expected text is in capitals
+        numline   - like smallcaps, but the section number sits on its own line above
+        italic    - numbered subsection in italics at body size
+        """
         self.y += 6
         self.advance(LEADING * 3)
-        self.page.insert_text((self.x0, self.y + HEAD_SIZE), text, fontname=BOLD_FONT, fontsize=HEAD_SIZE)
+        base = self.y + HEAD_SIZE
+        if style == "bold":
+            self.page.insert_text((self.x0, base), text, fontname=BOLD_FONT, fontsize=HEAD_SIZE)
+            expected = text
+        elif style == "italic":
+            self.page.insert_text((self.x0, base), text, fontname="tiit", fontsize=BODY_SIZE)
+            expected = text
+        else:
+            parts = text.split(" ", 1)
+            number, title = (parts[0], parts[1]) if parts[0][0].isdigit() and len(parts) > 1 else ("", text)
+            big, small = (12.0, 9.6) if "." not in number else (10.0, 8.0)
+            x = self.x0
+            if number:
+                if style == "numline":
+                    self.page.insert_text((x, base), number, fontname=BODY_FONT, fontsize=big)
+                    self.y += LEADING
+                    base = self.y + HEAD_SIZE
+                else:
+                    self.page.insert_text((x, base), number, fontname=BODY_FONT, fontsize=big)
+                    x += pymupdf.get_text_length(number + "  ", fontname=BODY_FONT, fontsize=big)
+            for w, word in enumerate(title.split()):
+                if w:
+                    x += pymupdf.get_text_length(" ", fontname=BODY_FONT, fontsize=big)
+                first, rest = word[0].upper(), word[1:].upper()
+                self.page.insert_text((x, base), first, fontname=BODY_FONT, fontsize=big)
+                x += pymupdf.get_text_length(first, fontname=BODY_FONT, fontsize=big)
+                if rest:
+                    self.page.insert_text((x, base), rest, fontname=BODY_FONT, fontsize=small)
+                    x += pymupdf.get_text_length(rest, fontname=BODY_FONT, fontsize=small)
+            expected = (number + " " if number else "") + title.upper()
+        self.y += LEADING + 4
+        self.key.headings.append(expected)
+        return expected
+
+    def runin(self, label: str, heading: str, text: str) -> None:
+        """Bold label at the start of a paragraph; the rest in normal text, wrapped."""
+        self.advance(LEADING)
+        x = self.x0
+        self.page.insert_text((x, self.y + BODY_SIZE), label, fontname=BOLD_FONT, fontsize=BODY_SIZE)
+        x += pymupdf.get_text_length(label + " ", fontname=BOLD_FONT, fontsize=BODY_SIZE)
+        words = text.split()
+        line: list[str] = []
+        first_line = True
+        start_page = self.doc.page_count
+        while words:
+            avail = self.x0 + self.width - (x if first_line else self.x0)
+            if pymupdf.get_text_length(" ".join(line + [words[0]]), fontname=BODY_FONT,
+                                       fontsize=BODY_SIZE) <= avail:
+                line.append(words.pop(0))
+                continue
+            self.page.insert_text((x if first_line else self.x0, self.y + BODY_SIZE), " ".join(line),
+                                  fontname=BODY_FONT, fontsize=BODY_SIZE)
+            self.y += LEADING
+            self.advance(LEADING)
+            first_line, line = False, []
+        if line:
+            self.page.insert_text((x if first_line else self.x0, self.y + BODY_SIZE), " ".join(line),
+                                  fontname=BODY_FONT, fontsize=BODY_SIZE)
+            self.y += LEADING
+        self.key.headings.append(heading)
+        self.key.paragraphs.append(KeyParagraph(heading, text, start_page))
+
+    def wrapped_title(self, text: str) -> None:
+        """A long bold title in heading size, wrapped over as many lines as needed."""
+        self.y += 6
+        self.advance(LEADING * 4)
+        words, line = text.split(), []
+        while words:
+            if pymupdf.get_text_length(" ".join(line + [words[0]]), fontname=BOLD_FONT,
+                                       fontsize=HEAD_SIZE) <= self.width or not line:
+                line.append(words.pop(0))
+                continue
+            self.page.insert_text((self.x0, self.y + HEAD_SIZE), " ".join(line), fontname=BOLD_FONT,
+                                  fontsize=HEAD_SIZE)
+            self.y += HEAD_SIZE + 2
+            line = []
+        self.page.insert_text((self.x0, self.y + HEAD_SIZE), " ".join(line), fontname=BOLD_FONT,
+                              fontsize=HEAD_SIZE)
         self.y += LEADING + 4
         self.key.headings.append(text)
 
@@ -203,30 +287,39 @@ def make_paper(path: str | Path, *, seed: int = 1, columns: int = 2, sections: i
                paras_per_section: int = 3, header: str | None = "Proceedings of the Synthetic Testing Workshop 2026",
                footer_numbers: bool = True, stamp: str | None = "arXiv:2601.00001v1 [cs.CL] 1 Jan 2026",
                para_gap: float = 0.0, subsections: bool = True,
-               unnumbered: list[str] | None = None) -> PaperKey:
+               unnumbered: list[str] | None = None, heading_style: str = "bold",
+               sub_style: str | None = None, abstract_style: str = "heading",
+               appendix_title: str | None = None) -> PaperKey:
     rng = random.Random(seed)
     title = "A Synthetic Study of Reading Order in Test Documents"
     key = PaperKey(title=title, header=header or "")
     doc = pymupdf.open()
     lay = Layout(doc, key, columns, header, footer_numbers, stamp, para_gap)
     lay.title(title)
-    lay.heading("Abstract")
-    lay.paragraph("Abstract", make_text(rng, 4))
+    if abstract_style == "runin":
+        # LNCS style: "Abstract." in bold at the start of the paragraph (like U-Net)
+        text = make_text(rng, 4)
+        lay.runin("Abstract.", "Abstract", text)
+    else:
+        head = lay.heading("Abstract", "bold" if heading_style == "bold" else "smallcaps")
+        lay.paragraph(head, make_text(rng, 4))
     names = ["Introduction", "Related Work", "Method", "Experiments", "Discussion", "Conclusion",
              "Limitations", "Analysis"]
     for s in range(sections):
-        head = f"{s + 1} {names[s % len(names)]}"
-        lay.heading(head)
+        head = lay.heading(f"{s + 1} {names[s % len(names)]}", heading_style)
         for _ in range(paras_per_section):
             lay.paragraph(head, make_text(rng, rng.randint(3, 6)))
         if subsections and s % 2 == 1:
-            sub = f"{s + 1}.1 Details of Part {s + 1}"
-            lay.heading(sub)
+            sub = lay.heading(f"{s + 1}.1 Details of Part {s + 1}", sub_style or heading_style)
             lay.paragraph(sub, make_text(rng, 4))
+    if appendix_title:
+        # a long bold appendix title that wraps over lines, like BERT's and RoBERTa's
+        lay.wrapped_title(appendix_title)
+        lay.paragraph(appendix_title, make_text(rng, 3))
     for name in unnumbered or []:  # e.g. an appendix section written with \section*
-        lay.heading(name)
-        lay.paragraph(name, make_text(rng, 4))
-    lay.heading("References")
+        head = lay.heading(name, "bold" if heading_style == "bold" else "smallcaps")
+        lay.paragraph(head, make_text(rng, 4))
+    lay.heading("References", "bold" if heading_style == "bold" else "smallcaps")
     refs = ("[1] A. Author and B. Writer. A paper about testing. In Proc. Synthetic Conf., 2025. "
             "[2] C. Person. Layer normalization. arXiv preprint arXiv:1607.06450, 2016.")
     lay.paragraph("References", refs)

@@ -4,7 +4,7 @@ Build order is in SPEC.md. Each step stops for Rabia's approval.
 
 ## Step 1: Core and PDF reader (branch `claude/step-1-core-pdf-reader-3gql9v`)
 
-Status: fixes for arXiv run 1 done; waiting for arXiv run 2 and approval.
+Status: fixes for review round 2 done; waiting for arXiv run 3 (11 papers) and approval.
 
 ### What was built
 - `.gitignore` first: PDFs, .tex/.bib, .docx, CSVs, results/, figures/, images, audio,
@@ -84,6 +84,70 @@ order 1668/1668, sentence pages 6920/6920).
 arXiv run 2 is still needed: arxiv.org is blocked on the build machine, so the fixes have not been
 scored on the real papers, and ResNet/BERT have not been re-checked for changes.
 
+### arXiv run 2 (by Rabia, commit f16b7a1, 11 papers)
+Figures as reported in her message (full tables were not passed on):
+- The 3 SPEC papers pass: 75 passed.
+- Extra papers: 1412.6980 Adam (no usable LaTeX key), 1409.1556 VGG, 1505.04597 U-Net, 1603.02754 XGBoost,
+  2010.11929 ViT, 1907.11692 RoBERTa, 1608.06993 DenseNet, 2505.17451 CLIMB.
+- Headings: VGG 0/24 and ViT 0/34 (non-bold small-caps headings; every chunk stored as "Front matter");
+  CLIMB 17/22; XGBoost 26/31; U-Net missed Abstract; BERT and RoBERTa split the appendix title into
+  extra headings.
+- Hyphens: RoBERTa "pretraining" (29 times in the text) became "pre-training" 5 times; also
+  reason-able, Interest-ingly, success-fully, rightside. Unknowable from the PDF: BerkeleyParser, re-learn.
+- BERT reading order 102/104 -> 101/104.
+
+### Fixes after review round 2
+1. Headings no longer need bold. A numbered line is a heading if it is bold, OR bigger than body text,
+   OR in capitals / small caps (size taken from its biggest letters, e.g. 12/9.6 pt), OR (numbered
+   subsections) italic, OR set apart by extra space. A section number on its own line is joined to
+   the title below it. Unnumbered headings in the same look as the numbered sections are found too.
+   Tests: `test_small_caps_headings_not_bold` (small caps, number on its own line, 1 and 2 columns),
+   `test_small_caps_appendix_section_unnumbered`, `test_italic_numbered_subsections`,
+   `test_small_text_in_caps_is_not_a_heading`.
+2. Other heading misses: run-in "Abstract." (LNCS, U-Net) is now a heading (`test_run_in_abstract`);
+   a long appendix title over several lines is one heading (`test_long_appendix_title_is_one_heading`);
+   the answer key now expands LaTeX macros such as `\newcommand{\climb}{CLIMB}`, a key problem in
+   titles like "The CLIMB Benchmark" (`test_answer_key_expands_latex_macros`). Whether each remaining
+   CLIMB / XGBoost miss is the reader or the key can only be seen on the real files: the eval now
+   prints every missing and extra heading.
+3. Hyphen rule order: the document's own counts (joined vs hyphenated) are compared first; only a
+   break inside a longer compound (state-of-|the-art) is kept before that.
+   Test: `test_document_counts_beat_compound_rule`.
+4. Offline English word list (wordfreq, free, works offline) as the second check after the document:
+   joined form common (Zipf >= 3) -> join; otherwise both halves common -> keep the hyphen.
+   Tests: `test_common_english_words_joined` (reason-able, Interest-ingly, success-fully),
+   `test_both_halves_common_keeps_hyphen` (right-side, source-target).
+   Download: wordfreq 56.8 MB + helpers 2.4 MB = about 59 MB; about 60 MB on disk. Not yet installed on
+   the laptop: needs Rabia's OK. Without it the reader still works, using the document's words only.
+5. Uncertain cases are marked. Each hyphen repair is stored in a new `hyphen_repairs` table with its rule
+   and an `uncertain` flag; each sentence has `uncertain_words`. Every sentence also stores
+   `match_text` (letters and digits only), and `research_assistant/textmatch.py` gives search and the
+   checkers one way to compare text, so "reasonable", "reason-able" and "reason able" are the same.
+   `Store.search_sentences()` already uses it. Search (step 2) and the checkers (steps 4-5) must use
+   these helpers. Tests: `test_unsettled_cases_marked_uncertain`, `test_uncertain_words_stored_in_database`,
+   `test_reasonable_variants_match`, `test_store_search_ignores_hyphen_repair`.
+6. BERT reading order: the code that orders lines did not change between e5de1c1 and f16b7a1 (checked
+   with git diff), so the lines came out in the same order. Most likely the drop came from the scorer: it
+   placed each paragraph at its first unique 6-word window, and the new hyphen repairs changed which window
+   matched. This is an inference; the BERT PDF could not be opened here, so run 3 must confirm it.
+   The scorer now ignores hyphens and spaces and places each paragraph at the middle of 3 anchors, and it
+   lists every out-of-order paragraph. Test: `test_order_score_not_moved_by_hyphen_repair`. This is a
+   change to how order is measured: run-3 order numbers are not directly comparable with runs 1-2, and
+   no pass mark was changed.
+7. Paragraph ends at a page break in justified text: a last line shorter than the column by more than
+   1.5 x the font size now ends the paragraph (fixed the last 2 synthetic misses).
+
+All 11 papers are in `eval/arxiv_eval.py`; `python -m eval.arxiv_eval --download` gets them (asks first),
+and the eval prints every remaining mistake: missing/extra headings, out-of-order and unfound paragraphs,
+wrong hyphens (with how the LaTeX source writes the word and whether it was marked uncertain) and pages.
+
+After the fixes, on the build machine: `python -m pytest -q` -> `91 passed, 11 skipped` (the 11 arXiv
+papers). Synthetic benchmark (`python -m eval.synthetic_eval --papers 120`, 6 heading styles, 1 and 2
+columns, 30 laid out by MuPDF's HTML engine): paragraphs 2632/2632, headings 1192/1192, hyphens
+3219/3219, reading order 2512/2512, sentence pages 10452/10452.
+arXiv run 3 is still needed: arxiv.org is still refused on the build machine, even after Rabia allowed it
+(the running session keeps its old network settings).
+
 ### Broken / not done
 - The arXiv check cannot run on the build machine (arxiv.org is blocked there).
 
@@ -93,13 +157,14 @@ scored on the real papers, and ResNet/BERT have not been re-checked for changes.
 - Text inside tables and vector figures (e.g. labels in an architecture diagram) currently flows
   into the chunk text. Tables and figures are build step 3.
 - Footnotes are kept in the text where they appear on the page.
-- 2 of 1748 synthetic paragraphs were wrongly joined across a page break when the paragraph ended
-  exactly at the full line width; there is no visual clue in that case.
-- The arXiv test thresholds (headings >= 90%, order >= 95%, pages >= 98%, hyphens >= 90%) are first
-  guesses and have never run.
+- A paragraph that ends exactly at the full line width at a page break still has no visual clue
+  (none in the synthetic set now, but possible in real papers).
+- None of the round-2 fixes has been run on the real 11 papers yet.
+- The arXiv pass marks (headings >= 90%, order >= 95%, pages >= 98%, hyphens >= 90%) are unchanged.
 
 ### Only testable on Rabia's laptop (Windows 10, i5-8250U, 16 GB)
 1. Install and run the tests on Windows (paths, PyMuPDF wheel for Windows).
 2. The arXiv evaluation (needs internet; downloads about 5-10 MB, asks first):
    `python -m eval.arxiv_eval --download` then `python -m pytest -m arxiv -v`.
 3. Speed on her own PDF folder (here: an 8-page synthetic paper reads in about 0.1 s).
+4. Installing wordfreq (about 59 MB download) needs her OK first.

@@ -64,6 +64,34 @@ def find_main_tex(src_dir: Path) -> Path | None:
     return max(candidates)[1] if candidates else None
 
 
+def expand_macros(tex: str) -> str:
+    """Replace simple user macros without arguments, e.g. \\newcommand{\\climb}{CLIMB},
+    so heading titles in the key read like the PDF."""
+    macros: dict[str, str] = {}
+    pat = re.compile(r"\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)\*?\s*"
+                     r"\{?\\([A-Za-z]+)\}?\s*\{")
+    for m in pat.finditer(tex):
+        body, _ = _balanced(tex, m.end() - 1)
+        macros[m.group(1)] = body
+    for m in re.finditer(r"\\def\s*\\([A-Za-z]+)\s*\{", tex):
+        body, _ = _balanced(tex, m.end() - 1)
+        macros.setdefault(m.group(1), body)
+    if not macros:
+        return tex
+    out = tex
+    for _ in range(3):  # macros that use other macros
+        def repl(m: re.Match) -> str:
+            name = m.group(1)
+            if name not in macros:
+                return m.group(0)
+            return macros[name].replace("\\xspace", "") + " "
+        new = re.sub(r"\\([A-Za-z]+)(?![A-Za-z])(?:\{\})?", repl, out)
+        if new == out:
+            break
+        out = new
+    return out
+
+
 def _balanced(tex: str, start: int) -> tuple[str, int]:
     """tex[start] must be '{'. Returns (inside, index after closing brace)."""
     depth = 0
@@ -101,6 +129,7 @@ def build_key(src_dir: str | Path) -> LatexKey:
     if main is None:
         raise FileNotFoundError(f"No main .tex file with \\documentclass in {src}")
     tex = _read_with_inputs(main, main.parent)
+    tex = expand_macros(tex)
     body_start = tex.find("\\begin{document}")
     body = tex[body_start:] if body_start >= 0 else tex
     end = body.find("\\end{document}")

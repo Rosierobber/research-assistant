@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from .textmatch import compact
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 
@@ -65,7 +67,22 @@ CREATE TABLE IF NOT EXISTS sentences (
     page          INTEGER NOT NULL,          -- page where the sentence starts
     section       TEXT NOT NULL,
     original_text TEXT NOT NULL,             -- locked
-    text          TEXT NOT NULL              -- editable working copy
+    text          TEXT NOT NULL,             -- editable working copy
+    match_text    TEXT NOT NULL DEFAULT '',  -- letters/digits only, for hyphen-proof search
+    uncertain_words TEXT NOT NULL DEFAULT '[]' -- words whose line-end hyphen the PDF cannot settle
+);
+
+-- Every line-end hyphen the reader repaired, and whether the PDF settles it.
+CREATE TABLE IF NOT EXISTS hyphen_repairs (
+    doc_id     TEXT NOT NULL REFERENCES documents(doc_id),
+    seq        INTEGER NOT NULL,
+    page       INTEGER NOT NULL,
+    left_part  TEXT NOT NULL,
+    right_part TEXT NOT NULL,
+    result     TEXT NOT NULL,
+    rule       TEXT NOT NULL,
+    uncertain  INTEGER NOT NULL,
+    PRIMARY KEY (doc_id, seq)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sent_doc ON sentences(doc_id, sent_index);
@@ -104,7 +121,21 @@ class Store:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(db_path))
         self.conn.row_factory = sqlite3.Row
+        self._add_missing_columns()
         self.conn.executescript(SCHEMA)
+
+    def _add_missing_columns(self) -> None:
+        """Bring a database made by an older version up to date (adds columns, deletes nothing)."""
+        exists = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sentences'").fetchone()
+        if not exists:
+            return
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sentences)")}
+        if "match_text" not in cols:
+            self.conn.execute("ALTER TABLE sentences ADD COLUMN match_text TEXT NOT NULL DEFAULT ''")
+        if "uncertain_words" not in cols:
+            self.conn.execute("ALTER TABLE sentences ADD COLUMN uncertain_words TEXT NOT NULL DEFAULT '[]'")
+        self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
@@ -142,7 +173,8 @@ class Store:
 
     def save_document(self, *, doc_id: str, path: str, size_bytes: int, status: str, message: str,
                       page_count: int, scanned_pages: list[int], pages: Iterable[dict],
-                      chunks: Iterable[dict], sentences: Iterable[dict]) -> None:
+                      chunks: Iterable[dict], sentences: Iterable[dict],
+                      hyphen_repairs: Iterable[dict] = ()) -> None:
         """Save one read of a file in a single transaction."""
         with self.conn:
             self.conn.execute(
@@ -155,6 +187,11 @@ class Store:
             # pages and chunks are derived data and are rebuilt on a forced re-read
             self.conn.execute("DELETE FROM pages WHERE doc_id = ?", (doc_id,))
             self.conn.execute("DELETE FROM chunks WHERE doc_id = ?", (doc_id,))
+            self.conn.execute("DELETE FROM hyphen_repairs WHERE doc_id = ?", (doc_id,))
+            self.conn.executemany(
+                "INSERT INTO hyphen_repairs(doc_id, seq, page, left_part, right_part, result, rule, uncertain) "
+                "VALUES (:doc_id, :seq, :page, :left_part, :right_part, :result, :rule, :uncertain)",
+                [dict(h, doc_id=doc_id) for h in hyphen_repairs])
             self.conn.executemany(
                 "INSERT INTO pages(doc_id, page, kind, chars, columns, image_cover, error) "
                 "VALUES (:doc_id, :page, :kind, :chars, :columns, :image_cover, :error)",
@@ -167,15 +204,30 @@ class Store:
             # sentences: never overwrite the locked original or the working copy
             self.conn.executemany(
                 "INSERT INTO sentences(sentence_id, doc_id, chunk_id, sent_index, page, section, "
-                "original_text, text) VALUES (:sentence_id, :doc_id, :chunk_id, :sent_index, :page, "
-                ":section, :original_text, :original_text) "
+                "original_text, text, match_text, uncertain_words) VALUES (:sentence_id, :doc_id, :chunk_id, "
+                ":sent_index, :page, :section, :original_text, :original_text, :match_text, :uncertain_words) "
                 "ON CONFLICT(sentence_id) DO UPDATE SET chunk_id=excluded.chunk_id, "
-                "sent_index=excluded.sent_index, page=excluded.page, section=excluded.section",
-                [dict(s, doc_id=doc_id) for s in sentences])
+                "sent_index=excluded.sent_index, page=excluded.page, section=excluded.section, "
+                "match_text=excluded.match_text, uncertain_words=excluded.uncertain_words",
+                [dict({"match_text": compact(s["original_text"]), "uncertain_words": "[]"}, **s, doc_id=doc_id)
+                 for s in sentences])
             self.conn.execute(
                 "INSERT INTO files(path, doc_id, seen_at) VALUES (?, ?, ?) "
                 "ON CONFLICT(path) DO UPDATE SET doc_id = excluded.doc_id, seen_at = excluded.seen_at",
                 (path, doc_id, _now()))
+
+    def search_sentences(self, phrase: str, doc_id: str | None = None) -> list[sqlite3.Row]:
+        """Sentences containing `phrase`, ignoring hyphens, spaces and case
+        (so 'reasonable', 'reason-able' and 'reason able' all match)."""
+        key = compact(phrase)
+        if not key:
+            return []
+        sql = "SELECT * FROM sentences WHERE instr(match_text, ?) > 0"
+        args: list = [key]
+        if doc_id:
+            sql += " AND doc_id = ?"
+            args.append(doc_id)
+        return self.conn.execute(sql + " ORDER BY doc_id, sent_index", args).fetchall()
 
     def update_working_text(self, sentence_id: str, new_text: str) -> None:
         with self.conn:

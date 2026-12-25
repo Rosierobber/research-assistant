@@ -1,6 +1,8 @@
 """Read PDFs into the store, skipping files whose content has not changed."""
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +12,7 @@ from .hashing import file_sha256
 from .pdf_reader import PdfResult, read_pdf
 from .sentences import split_sentences, sentence_id
 from .store import Store
+from .textmatch import compact
 
 
 @dataclass
@@ -34,6 +37,7 @@ def sentence_rows(doc_id: str, result: PdfResult) -> tuple[list[dict], list[dict
     sent_rows: list[dict] = []
     seen: Counter = Counter()
     order = 0
+    uncertain = [d for d in result.hyphen_decisions if d.uncertain]
     for chunk in result.chunks:
         chunk_id = f"{doc_id[:16]}:{chunk.index}"
         chunk_rows.append(dict(chunk_id=chunk_id, chunk_index=chunk.index, section=chunk.section,
@@ -44,9 +48,13 @@ def sentence_rows(doc_id: str, result: PdfResult) -> tuple[list[dict], list[dict
                 key = " ".join(sent.split())
                 occurrence = seen[key]
                 seen[key] += 1
+                page = para.page_at(offset)
+                unsure = sorted({d.result for d in uncertain
+                                 if abs(d.page - page) <= 1 and re.search(rf"(?<![A-Za-z]){re.escape(d.result)}(?![A-Za-z])", sent)})
                 sent_rows.append(dict(sentence_id=sentence_id(doc_id, sent, occurrence), chunk_id=chunk_id,
-                                      sent_index=order, page=para.page_at(offset), section=chunk.section,
-                                      original_text=sent))
+                                      sent_index=order, page=page, section=chunk.section,
+                                      original_text=sent, match_text=compact(sent),
+                                      uncertain_words=json.dumps(unsure)))
                 order += 1
     return chunk_rows, sent_rows
 
@@ -81,7 +89,10 @@ def ingest_file(store: Store, path: str | Path, settings: dict[str, Any] | None 
     store.save_document(doc_id=sha, path=sp, size_bytes=p.stat().st_size, status=result.status,
                         message=result.message, page_count=result.page_count,
                         scanned_pages=result.scanned_pages, pages=pages, chunks=chunk_rows,
-                        sentences=sent_rows)
+                        sentences=sent_rows,
+                        hyphen_repairs=[dict(seq=k, page=d.page, left_part=d.left, right_part=d.right,
+                                             result=d.result, rule=d.rule, uncertain=int(d.uncertain))
+                                        for k, d in enumerate(result.hyphen_decisions)])
     changed = previous is not None and previous["doc_id"] != sha
     message = result.message + (" File changed since last read; read again." if changed else "")
     return FileReport(sp, result.status, message, doc_id=sha, pages=result.page_count,
