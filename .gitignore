@@ -1,0 +1,94 @@
+# ---- Private data: never commit (SPEC hard rule 9) ----
+# Papers and documents
+*.pdf
+*.PDF
+*.docx
+*.doc
+*.tex
+*.bib
+*.bbl
+*.ps
+*.djvu
+papers/
+library/
+
+# Results, data, figures from paper repos
+results/
+figures/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+facts.csv
+
+# Writing samples and voice notes
+writing_samples/
+samples/
+voice_notes/
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.flac
+*.aac
+*.opus
+
+# Databases and vector stores
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+chroma/
+chroma_db/
+.chroma/
+data/
+
+# Models and weights
+models/
+*.gguf
+*.onnx
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+
+# Keys and secrets
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+secrets*
+credentials*
+token*
+
+# Downloaded test material (arXiv PDFs and LaTeX sources)
+eval_data/
+downloads/
+*.tar.gz
+*.tgz
+*.zip
+*.gz
+
+# Images (screenshots, scans) - may contain private material
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+
+# ---- Python / tooling ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
