@@ -271,12 +271,15 @@ def _read(p: Path, cfg: dict[str, Any], result: PdfResult) -> PdfResult:
     by_page: dict[int, list[Line]] = defaultdict(list)
     for ln in body_lines:
         by_page[ln.page].append(ln)
-    for pg in result.pages:
-        if pg.kind != "text":
-            continue
+    text_pages = [pg for pg in result.pages if pg.kind == "text"]
+    # The paper's other pages are evidence too: a page whose own body text is thin follows
+    # the layout of the paper's clear pages.
+    layout = document_layout([page_column_evidence(by_page.get(pg.page, []), page_dims[pg.page][0],
+                                                   body_size) for pg in text_pages])
+    for pg in text_pages:
         page_lines = by_page.get(pg.page, [])
         width = page_dims[pg.page][0]
-        cols, page_ordered = _order_page(page_lines, width, cfg)
+        cols, page_ordered = _order_page(page_lines, width, cfg, body_size, layout)
         pg.columns = cols
         ordered.extend(page_ordered)
 
@@ -513,12 +516,29 @@ def _rows(lines: list[Line]) -> list[Line]:
     return out
 
 
-def _order_page(lines: list[Line], width: float, cfg: dict[str, Any]) -> tuple[int, list[Line]]:
-    if not lines:
-        return 1, []
-    mid = width / 2
-    tol = 0.02 * width
-    lines = _premerge(lines, mid)
+@dataclass
+class ColumnEvidence:
+    """What a page's body text says about its columns. Only "column-like" lines count: lines
+    in the page's body text size that are at least a fifth of the page wide. Figure labels
+    (tiny print) and table cells (short pieces) are left out, so they cannot hide columns."""
+    n_left: int
+    n_right: int
+    n_full: int
+    half_share: float    # share of evidence characters in half-width lines
+    edges_ok: bool       # half-width lines share a common edge, as real columns do
+
+    @property
+    def strong_two(self) -> bool:
+        return (self.n_left >= 5 and self.n_right >= 5 and self.half_share >= 0.5
+                and self.edges_ok)
+
+    @property
+    def strong_one(self) -> bool:
+        return self.n_full >= 5 and self.half_share < 0.2
+
+
+def _classify_cols(lines: list[Line], width: float) -> None:
+    mid, tol = width / 2, 0.02 * width
     for ln in lines:
         if ln.x1 <= mid + tol and ln.x0 < mid - tol:
             ln.col = "left"
@@ -526,42 +546,119 @@ def _order_page(lines: list[Line], width: float, cfg: dict[str, Any]) -> tuple[i
             ln.col = "right"
         else:
             ln.col = "full"
-    total = sum(len(l.text) for l in lines) or 1
-    n_left = sum(1 for l in lines if l.col == "left")
-    n_right = sum(1 for l in lines if l.col == "right")
-    half_width = sum(len(l.text) for l in lines if l.col != "full") / total
+
+
+def _edge_share(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    bins = Counter(round(v / 3) for v in values)
+    best = max(bins, key=lambda b: bins[b] + bins.get(b - 1, 0) + bins.get(b + 1, 0))
+    return (bins[best] + bins.get(best - 1, 0) + bins.get(best + 1, 0)) / len(values)
+
+
+def _evidence_lines(lines: list[Line], width: float, body_size: float) -> list[Line]:
+    """Body-size lines at least a fifth of the page wide. If a page has no body-size text at
+    all (a reference list in small print), the most common size of its wide lines stands in."""
+    wide = [l for l in lines if l.x1 - l.x0 >= 0.2 * width and l.size >= 5]
+    ev = [l for l in wide if abs(l.size - body_size) <= 1.0]
+    if not ev and wide:
+        sizes = Counter()
+        for l in wide:
+            sizes[l.size] += len(l.text)
+        own = sizes.most_common(1)[0][0]
+        ev = [l for l in wide if abs(l.size - own) <= 1.0]
+    return ev
+
+
+def _column_evidence(ev: list[Line]) -> ColumnEvidence:
+    total = sum(len(l.text) for l in ev) or 1
+    left = [l for l in ev if l.col == "left"]
+    right = [l for l in ev if l.col == "right"]
+    half = sum(len(l.text) for l in left + right) / total
     # Real columns have common edges (the right column's left edge, the left column's right
     # edge when justified). A one-column line split in the middle has neither.
-    def edge_share(values: list[float]) -> float:
-        if not values:
-            return 0.0
-        bins = Counter(round(v / 3) for v in values)
-        best = max(bins, key=lambda b: bins[b] + bins.get(b - 1, 0) + bins.get(b + 1, 0))
-        return (bins[best] + bins.get(best - 1, 0) + bins.get(best + 1, 0)) / len(values)
+    edges_ok = not (len(right) >= 4 and _edge_share([l.x0 for l in right]) < 0.4
+                    and _edge_share([l.x1 for l in left]) < 0.4)
+    return ColumnEvidence(len(left), len(right), len(ev) - len(left) - len(right), half, edges_ok)
 
-    right_edge = edge_share([l.x0 for l in lines if l.col == "right"])
-    left_edge = edge_share([l.x1 for l in lines if l.col == "left"])
-    if (half_width < cfg["two_column_min_share"] or n_left == 0 or n_right == 0
-            or (n_right >= 4 and right_edge < 0.4 and left_edge < 0.4)):
+
+def page_column_evidence(lines: list[Line], width: float, body_size: float) -> ColumnEvidence:
+    lines = _premerge(lines, width / 2)
+    _classify_cols(lines, width)
+    return _column_evidence(_evidence_lines(lines, width, body_size))
+
+
+def document_layout(evidence: list[ColumnEvidence]) -> str | None:
+    """The paper's usual layout from its clear pages: "two", "one" or None (no clear pages,
+    or as many of each)."""
+    two = sum(1 for e in evidence if e.strong_two)
+    one = sum(1 for e in evidence if e.strong_one)
+    return "two" if two > one else "one" if one > two else None
+
+
+def _page_two_columns(e: ColumnEvidence, layout: str | None, min_share: float) -> bool:
+    if e.strong_two:
+        return True
+    if e.n_left == 0 or e.n_right == 0 or e.half_share < min_share or not e.edges_ok:
+        return False
+    if layout == "one":            # the rest of the paper is one column: ask for more
+        return e.n_left >= 3 and e.n_right >= 3
+    return True
+
+
+def _order_page(lines: list[Line], width: float, cfg: dict[str, Any],
+                body_size: float | None = None, layout: str | None = None) -> tuple[int, list[Line]]:
+    """Reading order of one page. Columns are decided from body text only (see
+    ColumnEvidence), and then band by band down the page: a band with column text on both
+    sides is read left column then right column; a band with no body text (a figure, a table
+    of tiny print) is read row by row."""
+    if not lines:
+        return 1, []
+    mid = width / 2
+    lines = _premerge(lines, mid)
+    _classify_cols(lines, width)
+    if body_size is None:
+        body_size = _body_size(lines)
+    ev = _evidence_lines(lines, width, body_size)
+    if not _page_two_columns(_column_evidence(ev), layout, cfg["two_column_min_share"]):
         for ln in lines:
             ln.col = "full"
         return 1, _rows(lines)
 
-    # Two columns: full-width lines cut the page into horizontal bands.
-    # In each band: the whole left column, then the whole right column.
-    fulls = sorted([l for l in lines if l.col == "full"], key=lambda l: l.y0)
-    columns = [l for l in lines if l.col != "full"]
-    bands: list[list[Line]] = [[] for _ in range(len(fulls) + 1)]
-    cuts = [(f.y0 + f.y1) / 2 for f in fulls]
-    for ln in columns:
-        centre = (ln.y0 + ln.y1) / 2
-        bands[bisect.bisect_right(cuts, centre)].append(ln)
+    ev_ids = {id(l) for l in ev}
+    col_ev = [l for l in ev if l.col != "full"]
+
+    def beside_column_text(f: Line) -> bool:
+        for c in col_ev:
+            overlap = min(f.y1, c.y1) - max(f.y0, c.y0)
+            if overlap > 0.3 * min(f.y1 - f.y0, c.y1 - c.y0):
+                return True
+        return False
+
+    # Cuts: body-text lines across the middle, and other lines across the middle that have
+    # no column text beside them (a full-width figure's labels, a centred title).
+    cuts_lines = sorted([l for l in lines if l.col == "full"
+                         and (id(l) in ev_ids or not beside_column_text(l))], key=lambda l: l.y0)
+    cut_ids = {id(l) for l in cuts_lines}
+    rest = [l for l in lines if id(l) not in cut_ids]
+    for ln in rest:                    # a stray piece across the middle beside column text
+        if ln.col == "full":
+            ln.col = "left" if (ln.x0 + ln.x1) / 2 < mid else "right"
+    cuts = [(f.y0 + f.y1) / 2 for f in cuts_lines]
+    bands: list[list[Line]] = [[] for _ in range(len(cuts_lines) + 1)]
+    for ln in rest:
+        bands[bisect.bisect_right(cuts, (ln.y0 + ln.y1) / 2)].append(ln)
     ordered: list[Line] = []
     for i, band in enumerate(bands):
-        ordered.extend(_rows([l for l in band if l.col == "left"]))
-        ordered.extend(_rows([l for l in band if l.col == "right"]))
-        if i < len(fulls):
-            ordered.append(fulls[i])
+        if any(id(l) in ev_ids for l in band):
+            ordered.extend(_rows([l for l in band if l.col == "left"]))
+            ordered.extend(_rows([l for l in band if l.col == "right"]))
+        else:
+            for ln in band:
+                ln.col = "full"
+            ordered.extend(_rows(band))
+        if i < len(cuts_lines):
+            ordered.append(cuts_lines[i])
     return 2, ordered
 
 
@@ -836,7 +933,8 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
                      section_styles: set[tuple[bool, bool, float]] | None = None,
                      spaced: bool = False, last_number: tuple | None = None,
                      level_styles: dict[int, set] | None = None,
-                     centered: bool = False, seen_abstract: bool = False) -> tuple[str, str, int] | None:
+                     centered: bool = False, seen_abstract: bool = False,
+                     alone: bool = False) -> tuple[str, str, int] | None:
     """A heading is recognised by its numbering or name, plus how it looks:
     bold, bigger than body text, ALL CAPS / small caps, italic (numbered
     subsections only) or set apart by extra space above it. A number must follow
@@ -866,17 +964,29 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
         if num and spaced and len(title.split()) <= 10:
             return info  # plain numbered line set apart by space
         return None
-    if (section_styles and not centered and (seen_numeric or seen_abstract)
+    if (not centered and (seen_numeric or seen_abstract)
             and _looks_like_title(ln.text, max_words=16)):
-        # unnumbered heading in the same style as the numbered sections (e.g. an appendix
-        # section written with \section*, or "Keywords" after the abstract): same bold and
-        # size (and caps, when not bold), short, title-like. Before the abstract this would
-        # catch author names, so it starts after the abstract or the first numbered section.
+        # unnumbered heading in the same style as the paper's numbered headings of some level
+        # (an appendix section written with \section*, a \subsection*, or "Keywords" after
+        # the abstract): same bold and size (and caps, when not bold), short, title-like.
+        # Before the abstract this would catch author names, so it starts after the abstract
+        # or the first numbered section.
         bold, caps, size = _style(ln)
+        styles = [(1, st) for st in (section_styles or set())]
+        styles += [(lvl, st) for lvl, sts in sorted((level_styles or {}).items()) for st in sts]
         if (bold or caps) and size > body_size + 0.5:
-            for b, c, sz in section_styles:
+            for lvl, (b, c, sz) in styles:
                 if b == bold and abs(sz - size) <= 0.3 and (bold or c == caps):
-                    return "", ln.text.strip(), 1
+                    return "", ln.text.strip(), lvl
+        if bold and alone and abs(size - body_size) <= 0.5 and _looks_like_title(ln.text, max_words=12):
+            # a bold line in body-text size, alone on its line and followed by a paragraph: a
+            # \subsubsection* (or \subsection*) heading. It takes the level of numbered headings
+            # in the same look, or the level below the deepest numbered heading.
+            for lvl, (b, c, sz) in styles:
+                if b and abs(sz - size) <= 0.3:
+                    return "", ln.text.strip(), lvl
+            deepest = max((level_styles or {}).keys(), default=1)
+            return "", ln.text.strip(), min(deepest + 1, 3)
     return None
 
 
@@ -934,6 +1044,18 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
             if 0 < d < 3 * max(a.size, 1):
                 pitches[(a.page, a.col)].append(d)
     pitch = {k: sorted(v)[len(v) // 2] for k, v in pitches.items()}
+    # the same, per text size: tiny table rows next to a caption must not set the caption's pitch
+    sized: dict[tuple[int, str, float], list[float]] = defaultdict(list)
+    for a, b in zip(lines, lines[1:]):
+        if a.page == b.page and a.col == b.col and abs(a.size - b.size) <= 0.5:
+            d = b.y0 - a.y0
+            if 0 < d < 3 * max(a.size, 1):
+                sized[(a.page, a.col, round(a.size))].append(d)
+    sized_pitch = {k: sorted(v)[len(v) // 2] for k, v in sized.items() if len(v) >= 2}
+
+    def usual_pitch(ln: Line) -> float:
+        return sized_pitch.get((ln.page, ln.col, round(ln.size)),
+                               pitch.get((ln.page, ln.col), 1.2 * max(ln.size, 1)))
 
     # right edge of each column; justified text lets a short line mark a paragraph end
     rights: dict[tuple[int, str], Counter] = defaultdict(Counter)
@@ -964,7 +1086,7 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         a, b = lines[k - 1], lines[k]
         if a.page != b.page or a.col != b.col:
             return False
-        usual = pitch.get((b.page, b.col), 1.2 * max(b.size, 1))
+        usual = usual_pitch(b)
         return b.y0 - a.y0 > 1.5 * usual
 
     last_number: tuple | None = None             # number of the last numbered heading
@@ -995,10 +1117,28 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         indent = ln.x0 - left
         return indent > 2 * max(ln.size, 1) and abs((right - ln.x1) - indent) < 0.15 * max(right - left, 1)
 
+    def alone_on_line(line: Line, k: int) -> bool:
+        """A whole bold line that stops short of the column edge, set apart above, with extra
+        space below it too, and followed by plain body text in the same column: the look of a
+        \\subsubsection* heading. LaTeX puts space after a display heading; a bold label made with
+        \\textbf and a blank line has none, so it stays part of the text."""
+        if not line.bold or k + 1 >= len(lines):
+            return False
+        nxt = lines[k + 1]
+        key = (line.page, line.col)
+        left, right = col_left.get(key, line.x0), col_right.get(key, line.x1)
+        usual = usual_pitch(line)
+        prev_ok = k == 0 or lines[k - 1].page != line.page or lines[k - 1].col != line.col or is_spaced(k)
+        return (prev_ok and nxt.page == line.page and nxt.col == line.col and not nxt.bold
+                and abs(nxt.size - body_size) <= 0.5 and line.x0 - left <= 0.5 * max(line.size, 1)
+                and right - line.x1 > 2 * max(line.size, 1)
+                and usual + 0.25 * max(line.size, 1) < nxt.y0 - line.y0 < usual + 2.5 * max(line.size, 1))
+
     def heading_test(line: Line, k: int):
         seen_abstract = any(h.title.lower().startswith("abstract") for h in result.headings)
         return _is_heading_line(line, body_size, seen_numeric, section_styles, is_spaced(k),
-                                last_number, level_styles, is_centered(line), seen_abstract)
+                                last_number, level_styles, is_centered(line), seen_abstract,
+                                alone_on_line(line, k))
 
     def heading_at(k: int):
         return heading_test(lines[k], k)
@@ -1098,7 +1238,7 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
                 indented(ln) or short_end(prev) or (ln.col == "full") != (prev.col == "full"))
         else:
             step = ln.y0 - prev.y0
-            usual = pitch.get((ln.page, ln.col), 1.2 * max(ln.size, 1))
+            usual = usual_pitch(ln)
             if step > 1.3 * usual or step < -0.5 * usual:
                 new_para = True
             elif abs(ln.size - prev.size) > 1.0:

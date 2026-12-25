@@ -235,8 +235,115 @@ cannot change a result. Full output: eval/run4_<commit>.txt and .json in the pro
 Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
 order 2512/2512, sentence pages 10450/10450.
 
+### Review round 4 (Rabia, on a630117: Mask R-CNN p.5 read as one column)
+
+**1. The check first: it now fails on a630117.** `mixed_column_count` (eval/score.py) uses only lines in
+the paper's body size (give or take 1 pt) that run across their column (from the left column's left
+edge to its right edge, or from the right column's left edge, at least a fifth of the page wide), so
+tiny figure labels, table cells and author names cannot hide a page or raise false alarms. A page set
+wholly in smaller print (a reference list) is checked in its own size. Every page that is not checked
+is listed with the reason, and the report gives `two_column_pages_checked`, `column_pairs_checked`,
+`column_pairs_ambiguous` and `pages_skipped_by_column_check`. Run with the a630117 reader
+(`failing_check_a630117.txt` in the project folder): Mask R-CNN `mixed_column_text: 10`, all on p.5, e.g.
+"...of Mask R-CNN to | train/test, horizontal flip..." in "We perform a thorough comparison of Mask
+R-CNN to train/test"; 11 two-column pages checked, p.12 skipped (references fill only the left column).
+The other 12 papers: 0. Tests: `test_column_check_fails_on_interleaved_columns`,
+`test_columns_found_under_a_figure_with_many_tiny_labels`.
+
+**2. Then the reader.** Cause confirmed: on Mask R-CNN p.5 about 4,000 characters are 1.9 pt figure
+labels against about 1,900 of body text, so the labels decided the page's column test. Now
+(`_order_page`, `ColumnEvidence`):
+- Columns are decided from body-size lines at least a fifth of the page wide only; figure labels and
+  table cells never count. A page with no body-size text uses the size of its own wide lines.
+- The decision is made band by band down the page: full-width body lines, and lines across the middle
+  with no column text beside them, cut the page into bands; a band with column text is read left
+  column then right column, a band with no body text (a figure, a table in tiny print) row by row.
+- The paper's other pages are evidence: pages with clear evidence set the paper's layout, and a page
+  with thin evidence follows it (a one-column paper needs at least 3 column lines on each side).
+- Line pitch for paragraph breaks is now measured per text size, so tiny table rows next to a caption
+  no longer split the caption (this had split ResNet's Table 1 caption at "Down-|sampling").
+Test: `test_columns_found_under_a_figure_with_many_tiny_labels` (60, 150 and 300 labels; the a630117
+reader fails at 150 and 300) and `test_thin_page_follows_the_papers_layout`.
+
+**3. Mask R-CNN p.10, Tables 8 and 9.** The 3 cases were false alarms: the two tables sit side by side
+and their captions use the same words ("...of Mask R-CNN on COCO minival. Each row adds an extra
+component to the above row."), so "left line end + right line start" also occurs inside each correct
+caption. I checked the reader's text: both captions are whole and correct (with a630117 too). The check
+now counts such a pair as ambiguous instead (2 on that page). Test:
+`test_column_check_does_not_blame_captions_that_start_alike`.
+
+**4. Headings.**
+- Unnumbered headings now match the look of numbered headings of any level, not only top-level
+  sections, and take that level: Mask R-CNN's `\subsection*{Instance Segmentation and Object
+  Detection}` and `\subsection*{Keypoint Detection}` (bold 11 pt like "4.1. Main Results") are found.
+- A bold line in body size, alone on its line, set apart above, with extra space below it and plain
+  body text after it, is a `\subsubsection*` heading. LaTeX puts space after a display heading; a bold
+  label made with `\textbf` and a blank line has none. That rule keeps ResNet's
+  `\vspace{.5em}\noindent\textbf{PASCAL VOC}` labels as text (they are not sections in the source).
+  Tests: `test_unnumbered_heading_in_the_subsection_style`,
+  `test_body_size_bold_subsubsection_star_is_a_heading`, `test_bold_label_without_space_after_stays_text`.
+- LoRA: the heading that a630117 missed was "D.3 GPT-2", not "D.4 GPT-3". The heading scorer dropped
+  digits, so it printed the miss as "gpt". Cause: p.19 (a page with a wide table) was read as two
+  columns. With body-text column evidence it is one column and D.3 is found. The heading scorer now
+  keeps digits (`test_heading_score_keeps_digits`).
+
+**Answer-key and scorer fixes found on the 2 new papers (all with tests):**
+- Mask R-CNN redefines `\paragraph` with `\renewcommand`; the key expanded it and lost
+  "Acknowledgements". Redefinitions of sectioning commands are no longer expanded.
+- LoRA puts a footnote with `\footnotetext` before Section 1; the key now treats it like `\footnote`
+  (it prints at the page bottom), as for every other paper.
+- Page check: figure labels read row by row can come out in another order than PyMuPDF's raw text.
+  When every probe word is also on the stored page, the probe cannot settle the page and is counted as
+  `page_probes_unsettled` instead of wrong. This happened 3 times (Mask R-CNN figure labels); I checked
+  all 3 by hand: the stored pages (2, 2, 4) are where those labels are printed.
+
+### arXiv run 5 (build machine, this commit, 13 papers)
+`python -m pytest -q` with the papers: `125 passed, 1 skipped` (skipped: Adam, no LaTeX key).
+No pass mark changed. Nothing is hard-coded.
+
+| Paper | Headings found | Headings correct | Paragraphs | Order | Hyphens | Uncertain | Pages | Mixed | 2-col pages read / checked | Skipped by the check |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ResNet 1512.03385 | 16/16 | 16/16 | 81/81 | 80/80 | 158/158 | 1 | 448/448 | 0 | 12 / 12 | none |
+| BERT 1810.04805 | 31/31 | 31/31 | 101/101 | 100/100 | 277/277 | 9 | 412/412 | 0 | 16 / 16 | none |
+| Transformer 1706.03762 | 26/26 | 26/26 | 62/62 | 61/61 | 12/13 | 2 | 282/282 | 0 | 0 / 0 | all 15 (one column) |
+| Adam 1412.6980 | n/a | n/a | n/a | n/a | n/a | 2 | 223/223 | 0 | 0 / 0 | all 15 (one column) |
+| VGG 1409.1556 | 24/24 | 24/24 | 76/76 | 75/75 | 45/46 | 1 | 270/270 | 0 | 0 / 0 | all 14 (one column) |
+| U-Net 1505.04597 | 9/9 | 9/9 | 28/28 | 27/27 | 30/30 | 1 | 136/136 | 0 | 0 / 0 | all 8 (one column) |
+| XGBoost 1603.02754 | 33/33 | 33/33 | 88/88 | 87/87 | 134/136 | 5 | 414/414 | 0 | 12 / 12 | p.13: references only in the left column |
+| ViT 2010.11929 | 34/34 | 34/34 | 70/70 | 69/69 | 57/57 | 2 | 410/410 | 0 | 0 / 0 | all 22 (one column) |
+| RoBERTa 1907.11692 | 28/28 | 28/28 | 75/75 | 74/74 | 190/190 | 10 | 333/333 | 0 | 13 / 12 | p.13: no full column lines on either side (a table page) |
+| DenseNet 1608.06993 | 13/13 | 13/13 | 58/58 | 57/57 | 147/148 | 4 | 295/295 | 0 | 9 / 9 | none |
+| CLIMB 2505.17451 | 23/23 | 23/23 | 60/60 | 59/59 | 22/22 | 2 | 403/403 | 0 | 0 / 0 | all 21 (one column) |
+| Mask R-CNN 1703.06870 | 17/17 | 17/17 | 83/83 | 82/82 | 176/176 | 4 | 390/390 (3 unsettled) | 0 | 11 / 11 | p.12: references only in the left column |
+| LoRA 2106.09685 | 39/39 | 39/39 | 93/93 | 92/92 | 63/63 | 5 | 507/507 | 0 | 0 / 0 | all 26 (one column) |
+
+The same papers on a630117 with the new checks: Mask R-CNN headings 13/17, order 81/82, mixed 10
+(p.5); LoRA headings 38/39 (D.3 GPT-2 missing); the other 11 as in run 4. ViT, CLIMB and LoRA had 1, 1
+and 2 pages wrongly read as two columns on a630117 (pages with wide tables); now 0.
+Sentence counts fell a little on some papers (e.g. DenseNet 427 to 406) because table rows are now
+kept as rows; I compared every word of 7 papers before and after: none was lost.
+
+Every remaining mistake:
+- The same 5 hyphen cases as run 4, all marked uncertain: Transformer p.10 Berkeley-Parser (source:
+  BerkeleyParser), VGG p.2 preprocessing (source: pre-processing), XGBoost p.1 defacto (source:
+  de-facto), XGBoost p.7 prefecthing (source: pre-fecthing, a typo), DenseNet p.2 relearn (source:
+  re-learn).
+- Figure and table text still flows into paragraphs (build step 3). Two places where it lands inside a
+  sentence: Transformer p.4 "...computed as a weighted sum Scaled Dot-Product Attention Multi-Head
+  Attention" (figure titles), and LoRA p.21 "...these tokens evolve natu-Hyperparameters Fine-Tune
+  PreEmbed..." (a table header; the hyphen in "natu-ral" is not repaired there). Both were the same on
+  a630117.
+- Adam p.9: the text of the Algorithm 2 box comes out with its math pieces out of order ("With βt 1))
+  is the learning rate..."), same as a630117. Adam has no LaTeX key, so no score shows it.
+- 3 Mask R-CNN page probes could not be scored (see above); checked by hand, correct.
+- 2 Mask R-CNN column pairs could not be scored (captions that start alike, p.10); checked by hand,
+  correct.
+
+Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
+order 2512/2512, sentence pages 10450/10450.
+
 ### Broken / not done
-- The arXiv check cannot run on the build machine (arxiv.org is blocked there).
+- Nothing known beyond the mistakes listed under arXiv run 5.
 
 ### Uncertain
 - The synthetic scores are high partly because the reader was tuned on these layouts. Real papers
@@ -246,7 +353,6 @@ order 2512/2512, sentence pages 10450/10450.
 - Footnotes are kept in the text where they appear on the page.
 - A paragraph that ends exactly at the full line width at a page break still has no visual clue
   (none in the synthetic set now, but possible in real papers).
-- None of the round-2 fixes has been run on the real 11 papers yet.
 - The arXiv pass marks (headings >= 90%, order >= 95%, pages >= 98%, hyphens >= 90%) are unchanged.
 
 ### Only testable on Rabia's laptop (Windows 10, i5-8250U, 16 GB)

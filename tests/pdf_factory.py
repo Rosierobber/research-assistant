@@ -501,3 +501,41 @@ def make_glue_page(path: str | Path) -> dict:
     doc.save(str(path))
     doc.close()
     return {"heading": "4.2 Cache-aware Access", "right_lines": right}
+
+
+def make_labelled_figure_page(path: str | Path, n_labels: int = 150, rows: int = 20,
+                              extra_one_column_page: bool = False) -> dict:
+    """Two-column page like Mask R-CNN p.5: a full-width figure at the top holds many tiny labels
+    (scattered over the whole width, some across the middle), a full-width caption under it,
+    then two columns of body text whose rows sit side by side. Returns the column lines in
+    their true order. With `extra_one_column_page`, a plain one-column page follows."""
+    rng = random.Random(5)
+    doc = pymupdf.open()
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    for k in range(n_labels):                       # tiny labels all over the figure area
+        x = rng.uniform(MARGIN_X, PAGE_W - MARGIN_X - 40)
+        y = rng.uniform(TOP + 5, TOP + 200)
+        page.insert_text((x, y), f"person{k % 10}.9{k % 7}", fontname=BODY_FONT, fontsize=1.9)
+    cap = ("Figure 5. More results of the method on the test images, using a deep network and "
+           "running at five frames per second, with every mask shown in colour.")
+    page.insert_text((MARGIN_X, TOP + 222), cap, fontname=BODY_FONT, fontsize=9)
+    col_w = (PAGE_W - 2 * MARGIN_X - GUTTER) / 2
+    lx, rx = MARGIN_X, MARGIN_X + col_w + GUTTER
+    left, right = [], []
+    y0 = TOP + 250
+    for k in range(rows):
+        lt = f"{k:02d} left line tells the story of the first column {k:02d}"
+        rt = f"{k:02d} right line carries on the second column {k:02d}"
+        page.insert_text((lx, y0 + k * LEADING), lt, fontname=BODY_FONT, fontsize=BODY_SIZE)
+        page.insert_text((rx, y0 + k * LEADING), rt, fontname=BODY_FONT, fontsize=BODY_SIZE)
+        left.append(lt)
+        right.append(rt)
+    if extra_one_column_page:
+        p2 = doc.new_page(width=PAGE_W, height=PAGE_H)
+        for k in range(20):
+            p2.insert_text((MARGIN_X, TOP + k * LEADING),
+                           f"one column line {k:02d} runs across the whole page from the left margin to the right side",
+                           fontname=BODY_FONT, fontsize=BODY_SIZE)
+    doc.save(str(path))
+    doc.close()
+    return {"left": left, "right": right, "caption": cap}

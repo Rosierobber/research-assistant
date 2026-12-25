@@ -32,6 +32,8 @@ PAPERS = {
     # unseen papers added after review round 2 (different templates: ICLR, LNCS, ACM, ...)
     "1412.6980": "Adam", "1409.1556": "VGG", "1505.04597": "U-Net", "1603.02754": "XGBoost",
     "2010.11929": "ViT", "1907.11692": "RoBERTa", "1608.06993": "DenseNet", "2505.17451": "CLIMB",
+    # added after review round 4
+    "1703.06870": "Mask R-CNN", "2106.09685": "LoRA",
 }
 SPEC_PAPERS = ["1512.03385", "1810.04805", "1706.03762"]
 ROOT = Path(__file__).resolve().parent.parent
@@ -134,10 +136,14 @@ def evaluate_paper(aid: str) -> dict:
             "headings_found": [h.text for h in result.headings],
             "front_matter_chunks": sum(c.section == "Front matter" for c in result.chunks),
             "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
+        "page_probes_unsettled": pages["unsettled"],
             "margin_lines_removed": len(result.removed_margin_lines),
             "chunks_still_containing_arxiv_stamp": stamp_left, "arxiv_mentions_kept": arxiv_mentions(texts),
             "hyphen_uncertain_marked": sum(d.uncertain for d in result.hyphen_decisions),
             "mixed_column_text": mixed["count"], "mixed_column_examples": mixed["examples"],
+            "two_column_pages_checked": len(mixed["pages_checked"]),
+            "column_pairs_checked": mixed["pairs_checked"], "column_pairs_ambiguous": mixed["pairs_ambiguous"],
+            "pages_skipped_by_column_check": [f"p.{p}: {why}" for p, why in mixed["pages_skipped"]],
         }
     heads = heading_scores(key.headings, [h.text for h in result.headings])
     order = order_scores(key.paragraphs, result.text)
@@ -156,7 +162,11 @@ def evaluate_paper(aid: str) -> dict:
         "hyphen_repair_accuracy": str(hyph["accuracy"]), "hyphen_wrong": hyph["wrong"],
         "hyphen_uncertain_marked": hyph["uncertain"], "key_problem": "",
         "mixed_column_text": mixed["count"], "mixed_column_examples": mixed["examples"],
+        "two_column_pages_checked": len(mixed["pages_checked"]),
+        "column_pairs_checked": mixed["pairs_checked"], "column_pairs_ambiguous": mixed["pairs_ambiguous"],
+        "pages_skipped_by_column_check": [f"p.{p}: {why}" for p, why in mixed["pages_skipped"]],
         "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
+        "page_probes_unsettled": pages["unsettled"],
         "margin_lines_removed": len(result.removed_margin_lines),
         "chunks_still_containing_arxiv_stamp": stamp_left,
         "arxiv_mentions_kept": arxiv_mentions(texts),
@@ -186,15 +196,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  no usable answer key: {rep['key_problem']}")
         for k in ("heading_recall", "heading_precision", "paragraph_coverage", "reading_order_adjacent",
                   "reading_order_pairs", "hyphen_repair_accuracy", "hyphen_uncertain_marked",
-                  "page_mapping_accuracy", "front_matter_chunks", "margin_lines_removed",
-                  "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept", "mixed_column_text"):
+                  "page_mapping_accuracy", "page_probes_unsettled", "front_matter_chunks", "margin_lines_removed",
+                  "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept", "mixed_column_text", "two_column_pages_checked",
+                  "column_pairs_checked", "column_pairs_ambiguous"):
             if k in rep:
                 print(f"  {k}: {rep[k]}")
         # every remaining mistake, even small ones
         for label, key in (("missing heading", "headings_missing"), ("extra heading", "headings_extra"),
                            ("out of order", "out_of_order"), ("paragraph not found", "paragraphs_not_found"),
                            ("hyphen", "hyphen_wrong"), ("page", "page_wrong"),
-                           ("both columns", "mixed_column_examples")):
+                           ("both columns", "mixed_column_examples"),
+                           ("column check skipped", "pages_skipped_by_column_check")):
             for item in rep.get(key, []):
                 print(f"  {label}: {item}")
     if args.json:

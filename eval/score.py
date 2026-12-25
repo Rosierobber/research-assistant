@@ -16,7 +16,8 @@ def norm_words(text: str) -> list[str]:
 
 def _norm_heading(h: str) -> str:
     h = re.sub(r"^\s*(?:\d+(?:\.\d+)*|[A-H](?:\.\d+)*)\.?\s+", "", h.strip())
-    return " ".join(norm_words(h))
+    # digits are kept, so "GPT-2" and "GPT-3" stay two different headings
+    return " ".join(re.findall(r"[a-z0-9]+", h.lower()))
 
 
 @dataclass
@@ -164,7 +165,7 @@ def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6
         raw = re.sub(r"-\n(?=[a-z])", "", raw)
         pages.append(" " + " ".join(norm_words(raw)) + " ")
     doc.close()
-    checked = correct = 0
+    checked = correct = unsettled = 0
     wrong = []
     for text, page in sentences:
         ws = norm_words(text)
@@ -180,68 +181,128 @@ def page_scores(pdf_path: str, sentences: list[tuple[str, int]], window: int = 6
         hits = [i + 1 for i, p in enumerate(pages) if probe in p]
         if len(hits) != 1:
             continue  # not found in raw text, or ambiguous
+        if hits[0] != page and 1 <= page <= len(pages) and set(ws[:take]) <= set(pages[page - 1].split()):
+            # every probe word is on the stored page too, only in another order (figure labels
+            # read row by row): this sentence cannot settle the page either way
+            unsettled += 1
+            continue
         checked += 1
         if hits[0] == page:
             correct += 1
         else:
             wrong.append(f"stored p.{page}, raw text p.{hits[0]}: {text[:60]}")
-    return {"accuracy": Score(correct, checked), "wrong": wrong}
+    return {"accuracy": Score(correct, checked), "wrong": wrong, "unsettled": unsettled}
+
+
+def body_text_size(doc: "pymupdf.Document") -> float:
+    """The paper's body font size: the size that holds the most characters (figure labels
+    smaller than 6 pt are left out, so a page full of tiny labels cannot win)."""
+    from collections import Counter
+    sizes: Counter = Counter()
+    for page in doc:
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                for s in l["spans"]:
+                    n = len(s["text"].strip())
+                    if n and s["size"] >= 6:
+                        sizes[round(s["size"] * 2) / 2] += n
+    return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
 def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
                        paragraphs: list[tuple[str, int, int]]) -> dict:
-    """Headings or paragraphs that hold text from both columns glued together.
+    """Headings or paragraphs that hold text from both columns joined together.
 
-    Independent of the reader. Only pages set in two justified columns are checked: each
-    column must have a common edge (left column's left and right edges, right column's left
-    edge) shared by most of its lines. A pair is a body line of the left column and a body line
-    of the right column on the same row; if a heading or paragraph contains the end of the
-    left line followed straight by the start of the right line, the two columns were joined.
-    Figure labels and tables (lines off the column edges) are not counted.
+    Independent of the reader. Only lines in the paper's body font size are used, so figure
+    labels and tables cannot hide a page. A page is checked as two-column when at least 5 body
+    lines fill the left column (from its left edge to its right edge) and 5 start at the right
+    column's left edge (a page set wholly in smaller print, such as a reference list, is checked
+    in its own size); every other page is listed as skipped, with the reason. Short pieces on one row
+    (table cells, author names, figure labels) are read across on purpose and are not column
+    lines. On a checked page, each left body line and right body line on the
+    same row are a pair; if a heading or paragraph holds the end of the left line followed straight
+    by the start of the right line, the columns were joined (glued on one row, or interleaved).
+    When both columns really go on with the same words (two captions that start alike), the
+    pair cannot tell anything and is counted as ambiguous instead.
     """
     from collections import Counter
     from research_assistant.textmatch import compact
     doc = pymupdf.open(pdf_path)
+    body = body_text_size(doc)
     pairs: list[tuple[str, str, int]] = []
+    checked: list[int] = []
+    skipped: list[tuple[int, str]] = []
+    ambiguous = 0
     for pno, page in enumerate(doc, 1):
         mid = page.rect.width / 2
-        lines = []
+        w = page.rect.width
+        sized = []
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
+                spans = [s for s in l["spans"] if s["text"].strip()]
                 t = "".join(s["text"] for s in l["spans"]).strip()
-                if t and abs(l.get("dir", (1, 0))[1]) < 0.1:
-                    lines.append((l["bbox"], t))
-        left = [(bb, t) for bb, t in lines if bb[2] < mid]
-        right = [(bb, t) for bb, t in lines if bb[0] > mid]
-        if len(left) < 10 or len(right) < 10:
+                if not t or not spans or abs(l.get("dir", (1, 0))[1]) > 0.1:
+                    continue
+                sized.append((l["bbox"], t, max(spans, key=lambda s: len(s["text"].strip()))["size"]))
+
+        def column_lines(target: float):
+            lines = [(bb, t) for bb, t, sz in sized if abs(sz - target) <= 1.05]  # give or take 1 pt
+            left = [(bb, t) for bb, t in lines if bb[2] < mid - 2]
+            right = [(bb, t) for bb, t in lines if bb[0] > mid + 2]
+            across = len(lines) - len(left) - len(right)
+            # Column text runs across its column: from the left column's left edge to its right
+            # edge, or from the right column's left edge, and at least a fifth of the page wide.
+            # Short pieces such as table cells, author names or figure labels on one row are
+            # read across on purpose, so they are not column lines.
+            lx = min((bb[0] for bb, _ in left), default=0)
+            le = max((bb[2] for bb, _ in left), default=0)
+            rx = min((bb[0] for bb, _ in right), default=0)
+            left = [(bb, t) for bb, t in left
+                    if bb[0] <= lx + 0.05 * w and bb[2] >= le - 0.05 * w and bb[2] - bb[0] >= 0.2 * w]
+            right = [(bb, t) for bb, t in right if bb[0] <= rx + 0.05 * w and bb[2] - bb[0] >= 0.2 * w]
+            return lines, left, right, across
+
+        lines, left, right, across = column_lines(body)
+        if len(left) < 5 or len(right) < 5:
+            # a page set wholly in another size (a reference list in small print): use the size
+            # of that page's own wide lines, as the reader does
+            wide = Counter()
+            for bb, t, sz in sized:
+                if bb[2] - bb[0] >= 0.2 * w and sz >= 5:
+                    wide[round(sz * 2) / 2] += len(t)
+            own = wide.most_common(1)[0][0] if wide else body
+            if abs(own - body) > 1.05:
+                o_lines, o_left, o_right, o_across = column_lines(own)
+                if len(o_left) >= 5 and len(o_right) >= 5:
+                    lines, left, right, across = o_lines, o_left, o_right, o_across
+        if not sized:
+            skipped.append((pno, "no text"))
             continue
-
-        def edge(vals):
-            c = Counter(round(v) for v in vals)
-            best = max(c, key=lambda x: c[x] + c.get(x - 1, 0) + c.get(x + 1, 0))
-            return best, c[best] + c.get(best - 1, 0) + c.get(best + 1, 0)
-
-        lx0, n1 = edge([bb[0] for bb, _ in left])
-        lx1, n2 = edge([bb[2] for bb, _ in left])
-        rx0, n3 = edge([bb[0] for bb, _ in right])
-        if min(n1, n3) < 8 or n2 < 5:
-            continue  # not two columns of text (each needs a common edge shared by 8+ lines)
-        lbody = [(bb, t) for bb, t in left if abs(bb[0] - lx0) <= 3 or abs(bb[2] - lx1) <= 3]
-        rbody = [(bb, t) for bb, t in right if abs(bb[0] - rx0) <= 15]
-        width = page.rect.width
-
-        def wide(group):  # columns of text have wide lines; table cells and figure labels are narrow
-            ws = sorted(bb[2] - bb[0] for bb, _ in group)
-            return bool(ws) and ws[len(ws) // 2] >= 0.3 * width
-
-        if not (wide(lbody) and wide(rbody)):
+        if len(left) < 5 or len(right) < 5:
+            skipped.append((pno, f"one column (full column lines: {len(left)} left, {len(right)} right; "
+                                 f"{across} body-size lines across the middle)"))
             continue
-        for lb, lt in lbody:
-            for rb, rt in rbody:
+        checked.append(pno)
+        left.sort(key=lambda x: x[0][1])
+        right.sort(key=lambda x: x[0][1])
+
+        def before(k: int) -> str:
+            """End of the right-column line just above right[k] (the line it really follows)."""
+            if k == 0 or right[k][0][1] - right[k - 1][0][1] > 2.5 * (right[k][0][3] - right[k][0][1]):
+                return ""
+            return compact(right[k - 1][1])[-12:]
+
+        for k, (lb, lt) in enumerate(left):
+            # the line that really follows this one: the next left-column line just below it
+            nxt = left[k + 1] if k + 1 < len(left) else None
+            follow = compact(nxt[1])[:12] if nxt and nxt[0][1] - lb[1] < 2.5 * (lb[3] - lb[1]) else ""
+            for j, (rb, rt) in enumerate(right):
                 overlap = min(lb[3], rb[3]) - max(lb[1], rb[1])
                 if overlap > 0.3 * min(lb[3] - lb[1], rb[3] - rb[1]):
                     a, c = compact(lt)[-12:], compact(rt)[:12]
-                    if len(a) >= 6 and len(c) >= 6:
+                    if c == follow or a == before(j):
+                        ambiguous += 1  # both columns go on with the same words: cannot tell
+                    elif len(a) >= 6 and len(c) >= 6:
                         pairs.append((a, c, pno))
     doc.close()
     bad = []
@@ -251,4 +312,5 @@ def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
         for kind, t, p0, p1, ct in compacted:
             if p0 <= pno <= p1 and a + c in ct:
                 bad.append(f"p.{pno} {kind}: ...{a}|{c}... in '{t[:60]}'")
-    return {"count": len(bad), "examples": bad, "pairs_checked": len(pairs)}
+    return {"count": len(bad), "examples": bad, "pairs_checked": len(pairs),
+            "pairs_ambiguous": ambiguous, "pages_checked": checked, "pages_skipped": skipped}

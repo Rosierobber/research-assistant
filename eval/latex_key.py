@@ -71,11 +71,17 @@ _DEF_ENV = re.compile(r"\\(?:newenvironment|renewenvironment)\*?\s*\{([A-Za-z*]+
 _DEF_NEWENVIRON = re.compile(r"\\NewEnviron\s*\{([A-Za-z*]+)\}\s*\{")
 
 
+_SECTIONING = {"part", "chapter", "section", "subsection", "subsubsection", "paragraph",
+               "subparagraph"}
+
+
 def collect_definitions(tex: str) -> tuple[dict[str, tuple[int, str]], dict[str, tuple[str, str]]]:
     """User macros (name -> (number of arguments, body)) and environments (name -> (begin, end))."""
     macros: dict[str, tuple[int, str]] = {}
     envs: dict[str, tuple[str, str]] = {}
     for m in _DEF_CMD.finditer(tex):
+        if m.group(1) in _SECTIONING:
+            continue  # \renewcommand\paragraph{...} only changes how headings look
         body, _ = _balanced(tex, m.end() - 1)
         macros[m.group(1)] = (int(m.group(2) or 0), body)
     for m in _DEF_TEX.finditer(tex):
@@ -256,7 +262,7 @@ def _plain(tex: str) -> str:
                r"setcitestyle|hypersetup|pagestyle|thispagestyle)\*?(\[[^\]]*\])?(\{[^{}]*\})+", " ", t)
     # references, citations, footnotes and links print as numbers or marks in the PDF: mark the
     # spot so no anchor spans it
-    t = re.sub(r"\\(cite[a-z]*|newcite|ref|eqref|autoref|cref|Cref|pageref|footnote|url|href)\*?"
+    t = re.sub(r"\\(cite[a-z]*|newcite|ref|eqref|autoref|cref|Cref|pageref|footnote|footnotetext|url|href)\*?"
                r"(\[[^\]]*\])*\{[^}]*\}(\{[^}]*\})?", MATH_MARK, t)
     t = re.sub(r"\\(begin|end)\s*\{[^}]*\}(\[[^\]]*\])?", " ", t)
     t = re.sub(r"\\(textbf|textit|emph|textsc|texttt|textrm|mathrm|underline|text)\{", "{", t)
