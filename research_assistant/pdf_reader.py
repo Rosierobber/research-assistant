@@ -1,0 +1,752 @@
+"""PDF reader for the Library (SPEC Part 1, "PDF READER").
+
+What it does:
+- Reads one-column and two-column pages in reading order.
+- Page numbers are the PDF page index, counted from 1 (the first page of the
+  file is p. 1, whatever number is printed on it).
+- Removes repeated headers and footers, page numbers and rotated margin stamps
+  (such as the arXiv side stamp).
+- Repairs words split by a hyphen at a line end.
+- Starts a new chunk at every section heading and stores the section.
+- Reports scanned, encrypted, empty and corrupt files instead of crashing.
+
+The file is opened read-only and is never changed. Text found inside a PDF is
+treated as data only.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+import re
+import unicodedata
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pymupdf
+
+# ----------------------------------------------------------------- results
+
+STATUS_OK = "ok"
+STATUS_PARTLY_SCANNED = "partly_scanned"
+STATUS_SCANNED = "scanned"
+STATUS_ENCRYPTED = "encrypted"
+STATUS_EMPTY = "empty"
+STATUS_CORRUPT = "corrupt"
+STATUS_NOT_FOUND = "not_found"
+STATUS_ERROR = "error"
+
+READABLE = {STATUS_OK, STATUS_PARTLY_SCANNED}
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "header_footer_margin": 0.09,
+    "header_footer_min_repeat": 0.3,
+    "scanned_min_chars": 25,
+    "scanned_min_image_cover": 0.4,
+    "two_column_min_share": 0.5,
+    "max_chunk_chars": 3000,
+}
+
+UNNUMBERED_HEADINGS = {
+    "abstract", "introduction", "references", "bibliography",
+    "acknowledgments", "acknowledgements", "acknowledgment", "acknowledgement",
+    "appendix", "appendices", "conclusion", "conclusions", "related work",
+    "supplementary material", "contents",
+}
+
+_NUMBERED = re.compile(
+    r"^(?P<num>(?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-H](?:\.\d{1,2}){0,3}|[IVX]{1,4}))\.?\s+(?P<title>\S.*)$"
+)
+_CAPTION = re.compile(r"^(?:Figure|Fig\.|Table|Algorithm)\s+[A-Z]?\d+[:.]")
+_PAGE_NUMBER = re.compile(r"^(?:page\s+)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?$|^[ivxlc]{1,6}$", re.I)
+
+
+@dataclass
+class Line:
+    text: str
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    size: float
+    bold: bool
+    page: int  # 1-based PDF page index
+    block: int
+    col: str = "full"  # "left", "right" or "full"
+
+
+@dataclass
+class Heading:
+    text: str
+    number: str
+    title: str
+    level: int
+    page: int
+
+
+@dataclass
+class Paragraph:
+    text: str
+    page: int  # page where the paragraph starts
+    page_end: int
+    line_starts: list[tuple[int, int]] = field(default_factory=list)  # (char offset, page)
+
+    def page_at(self, offset: int) -> int:
+        offsets = [o for o, _ in self.line_starts]
+        i = bisect.bisect_right(offsets, offset) - 1
+        return self.line_starts[max(i, 0)][1] if self.line_starts else self.page
+
+
+@dataclass
+class Chunk:
+    index: int
+    section: str
+    section_number: str
+    level: int
+    page_start: int
+    page_end: int
+    paragraphs: list[Paragraph]
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(p.text for p in self.paragraphs)
+
+
+@dataclass
+class PageInfo:
+    page: int
+    kind: str  # "text", "scanned", "blank", "error"
+    chars: int
+    columns: int = 1
+    image_cover: float = 0.0
+    error: str = ""
+
+
+@dataclass
+class HyphenDecision:
+    page: int
+    left: str
+    right: str
+    result: str
+    rule: str
+
+
+@dataclass
+class PdfResult:
+    path: str
+    status: str
+    message: str = ""
+    page_count: int = 0
+    pages: list[PageInfo] = field(default_factory=list)
+    headings: list[Heading] = field(default_factory=list)
+    chunks: list[Chunk] = field(default_factory=list)
+    removed_margin_lines: list[tuple[int, str]] = field(default_factory=list)
+    hyphen_decisions: list[HyphenDecision] = field(default_factory=list)
+
+    @property
+    def readable(self) -> bool:
+        return self.status in READABLE
+
+    @property
+    def scanned_pages(self) -> list[int]:
+        return [p.page for p in self.pages if p.kind == "scanned"]
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(c.text for c in self.chunks)
+
+
+# ----------------------------------------------------------------- helpers
+
+def _clean(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    text = text.replace("\u00ad", "-")  # soft hyphen
+    text = text.replace("\u2010", "-").replace("\u2011", "-")
+    return re.sub(r"[ \t\u00a0]+", " ", text)
+
+
+def _is_bold(span: dict) -> bool:
+    if span.get("flags", 0) & 16:
+        return True
+    font = span.get("font", "").lower()
+    return any(k in font for k in ("bold", "cmbx", "black", "heavy", "semibold", "-medi", "demi"))
+
+
+def _margin_key(text: str) -> str:
+    t = text.lower().strip()
+    t = re.sub(r"\d+", "#", t)
+    return re.sub(r"\s+", " ", t)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[A-Za-z][A-Za-z'-]*[A-Za-z]|[A-Za-z]", text)
+
+
+# ----------------------------------------------------------------- reader
+
+def read_pdf(path: str | Path, settings: dict[str, Any] | None = None) -> PdfResult:
+    """Read a PDF and never raise: problems come back as a status."""
+    cfg = dict(DEFAULT_SETTINGS)
+    cfg.update(settings or {})
+    p = Path(path)
+    result = PdfResult(path=str(p), status=STATUS_ERROR)
+    try:
+        return _read(p, cfg, result)
+    except Exception as exc:  # last safety net: report, don't crash
+        result.status = STATUS_ERROR
+        result.message = f"Unexpected error while reading: {type(exc).__name__}: {exc}"
+        return result
+
+
+def _read(p: Path, cfg: dict[str, Any], result: PdfResult) -> PdfResult:
+    if not p.is_file():
+        result.status, result.message = STATUS_NOT_FOUND, "File not found (or not a file)."
+        return result
+    if p.stat().st_size == 0:
+        result.status, result.message = STATUS_EMPTY, "File is 0 bytes."
+        return result
+    try:
+        doc = pymupdf.open(str(p), filetype="pdf")
+    except Exception as exc:
+        result.status = STATUS_CORRUPT
+        result.message = f"Not a readable PDF ({type(exc).__name__}: {exc})"
+        return result
+
+    try:
+        if doc.needs_pass and not doc.authenticate(""):
+            result.status = STATUS_ENCRYPTED
+            result.message = "Encrypted: needs a password to open. Not read."
+            return result
+        result.page_count = doc.page_count
+        if doc.page_count == 0:
+            result.status, result.message = STATUS_EMPTY, "PDF has no pages."
+            return result
+
+        all_lines: list[Line] = []
+        page_dims: dict[int, tuple[float, float]] = {}
+        for index in range(doc.page_count):
+            pno = index + 1
+            try:
+                page = doc.load_page(index)
+                lines, info = _extract_page(page, pno, cfg)
+                page_dims[pno] = (page.rect.width, page.rect.height)
+            except Exception as exc:
+                info = PageInfo(page=pno, kind="error", chars=0, error=f"{type(exc).__name__}: {exc}")
+                lines = []
+            result.pages.append(info)
+            all_lines.extend(lines)
+    finally:
+        doc.close()
+
+    kinds = Counter(pg.kind for pg in result.pages)
+    if kinds["text"] == 0:
+        if kinds["scanned"]:
+            result.status = STATUS_SCANNED
+            result.message = (f"Scanned: {kinds['scanned']} page(s) are images with no text layer. "
+                              "Needs OCR (image reader, build step 3).")
+        elif kinds["error"]:
+            result.status = STATUS_CORRUPT
+            result.message = f"No page could be read ({kinds['error']} page error(s))."
+        else:
+            result.status = STATUS_EMPTY
+            result.message = "No text and no images on any page."
+        return result
+
+    body_lines = _remove_margins(all_lines, page_dims, result, cfg)
+    body_size = _body_size(body_lines)
+    ordered: list[Line] = []
+    by_page: dict[int, list[Line]] = defaultdict(list)
+    for ln in body_lines:
+        by_page[ln.page].append(ln)
+    for pg in result.pages:
+        if pg.kind != "text":
+            continue
+        page_lines = by_page.get(pg.page, [])
+        width = page_dims[pg.page][0]
+        cols, page_ordered = _order_page(page_lines, width, cfg)
+        pg.columns = cols
+        ordered.extend(page_ordered)
+
+    vocab, hyph_vocab = _vocabulary(ordered)
+    _build_chunks(ordered, body_size, vocab, hyph_vocab, result, cfg)
+
+    if kinds["scanned"]:
+        result.status = STATUS_PARTLY_SCANNED
+        result.message = (f"Read text pages; scanned page(s) {result.scanned_pages} have no text layer "
+                          "and need OCR (build step 3).")
+    else:
+        result.status = STATUS_OK
+        result.message = f"Read {kinds['text']} page(s)."
+    if kinds["error"]:
+        bad = [pg.page for pg in result.pages if pg.kind == "error"]
+        result.message += f" Page(s) {bad} could not be read."
+    return result
+
+
+# ----------------------------------------------------------------- page extraction
+
+def _extract_page(page: "pymupdf.Page", pno: int, cfg: dict[str, Any]) -> tuple[list[Line], PageInfo]:
+    flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP  # ligatures expanded
+    data = page.get_text("dict", flags=flags)
+    lines: list[Line] = []
+    rotated = 0
+    chars = 0
+    for bno, block in enumerate(data.get("blocks", [])):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            dx, dy = line.get("dir", (1, 0))
+            spans = [s for s in line.get("spans", []) if s.get("text")]
+            if not spans:
+                continue
+            text = _clean("".join(s["text"] for s in spans)).strip()
+            if not text:
+                continue
+            if abs(dy) > 0.1 or dx < 0:  # rotated or upside-down text: margin stamps
+                rotated += 1
+                lines.append(Line(text, *line["bbox"], size=0, bold=False, page=pno, block=bno, col="rotated"))
+                continue
+            weights: Counter = Counter()
+            bold_chars = 0
+            total = 0
+            for s in spans:
+                n = len(s["text"].strip())
+                weights[round(s.get("size", 0) * 2) / 2] += n
+                total += n
+                if _is_bold(s):
+                    bold_chars += n
+            size = weights.most_common(1)[0][0] if weights else 0
+            chars += len(text.replace(" ", ""))
+            x0, y0, x1, y1 = line["bbox"]
+            lines.append(Line(text, x0, y0, x1, y1, size=size, bold=total > 0 and bold_chars >= 0.8 * total,
+                              page=pno, block=bno))
+
+    area = max(page.rect.width * page.rect.height, 1)
+    cover = 0.0
+    try:
+        for img in page.get_image_info():
+            r = pymupdf.Rect(img["bbox"]) & page.rect
+            if not r.is_empty:
+                cover += r.width * r.height
+    except Exception:
+        pass
+    cover = min(cover / area, 1.0)
+
+    if chars >= cfg["scanned_min_chars"]:
+        kind = "text"
+    elif cover >= cfg["scanned_min_image_cover"]:
+        kind = "scanned"
+    elif chars > 0:
+        kind = "text"
+    else:
+        kind = "blank"
+    return lines, PageInfo(page=pno, kind=kind, chars=chars, image_cover=round(cover, 3))
+
+
+# ----------------------------------------------------------------- headers / footers
+
+def _remove_margins(lines: list[Line], dims: dict[int, tuple[float, float]],
+                    result: PdfResult, cfg: dict[str, Any]) -> list[Line]:
+    margin = cfg["header_footer_margin"]
+    text_pages = {pg.page for pg in result.pages if pg.kind == "text"}
+    n_pages = len(text_pages)
+
+    def in_margin(ln: Line) -> bool:
+        h = dims.get(ln.page, (0, 1))[1]
+        return ln.y1 <= h * margin or ln.y0 >= h * (1 - margin)
+
+    pages_with_key: dict[str, set[int]] = defaultdict(set)
+    for ln in lines:
+        if ln.col != "rotated" and in_margin(ln):
+            pages_with_key[_margin_key(ln.text)].add(ln.page)
+
+    need = max(2, math.ceil(cfg["header_footer_min_repeat"] * n_pages))
+    repeated = {k for k, pages in pages_with_key.items() if len(pages) >= need}
+
+    kept: list[Line] = []
+    for ln in lines:
+        if ln.col == "rotated":
+            result.removed_margin_lines.append((ln.page, ln.text))
+            continue
+        if in_margin(ln) and (_margin_key(ln.text) in repeated or _PAGE_NUMBER.match(ln.text.strip())):
+            result.removed_margin_lines.append((ln.page, ln.text))
+            continue
+        kept.append(ln)
+    return kept
+
+
+def _body_size(lines: list[Line]) -> float:
+    weights: Counter = Counter()
+    for ln in lines:
+        weights[ln.size] += len(ln.text)
+    return weights.most_common(1)[0][0] if weights else 10.0
+
+
+# ----------------------------------------------------------------- reading order
+
+def _merge_row(row: list[Line]) -> Line:
+    """Pieces of one visual line (justified text can come out word by word)."""
+    row = sorted(row, key=lambda l: l.x0)
+    if len(row) == 1:
+        return row[0]
+    weights: Counter = Counter()
+    for piece in row:
+        weights[piece.size] += len(piece.text)
+    first = row[0]
+    return Line(" ".join(piece.text for piece in row), min(l.x0 for l in row), min(l.y0 for l in row),
+                max(l.x1 for l in row), max(l.y1 for l in row), size=weights.most_common(1)[0][0],
+                bold=all(l.bold for l in row), page=first.page, block=first.block, col=first.col)
+
+
+def _same_row(a: Line, b: Line) -> bool:
+    overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
+    height = min(a.y1 - a.y0, b.y1 - b.y0) or 1
+    return overlap / height > 0.5
+
+
+def _row_groups(lines: list[Line]) -> list[list[Line]]:
+    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    groups: list[list[Line]] = []
+    for ln in lines:
+        if groups and _same_row(groups[-1][0], ln):
+            groups[-1].append(ln)
+        else:
+            groups.append([ln])
+    return groups
+
+
+def _join_pieces(row: list[Line], mid: float | None) -> list[Line]:
+    """Join side-by-side pieces of one visual line. Pieces that only touch a tall
+    neighbour (such as a big title) are kept apart. With `mid`, never join
+    across the page middle, which may be a column gutter."""
+    pieces = sorted(row, key=lambda l: l.x0)
+    out: list[list[Line]] = []
+    for piece in pieces:
+        for line_group in out:
+            last = line_group[-1]
+            if (_same_row(last, piece) and piece.x0 >= last.x1 - 1
+                    and not (mid is not None and last.x1 < mid < piece.x0)):
+                line_group.append(piece)
+                break
+        else:
+            out.append([piece])
+    return sorted((_merge_row(g) for g in out), key=lambda l: (l.y0, l.x0))
+
+
+def _premerge(lines: list[Line], mid: float) -> list[Line]:
+    out: list[Line] = []
+    for row in _row_groups(lines):
+        out.extend(_join_pieces(row, mid))
+    return out
+
+
+def _rows(lines: list[Line]) -> list[Line]:
+    """Sort top to bottom and join pieces that sit on the same row (left to right)."""
+    out: list[Line] = []
+    for row in _row_groups(lines):
+        out.extend(_join_pieces(row, None))
+    return out
+
+
+def _order_page(lines: list[Line], width: float, cfg: dict[str, Any]) -> tuple[int, list[Line]]:
+    if not lines:
+        return 1, []
+    mid = width / 2
+    tol = 0.02 * width
+    lines = _premerge(lines, mid)
+    for ln in lines:
+        if ln.x1 <= mid + tol and ln.x0 < mid - tol:
+            ln.col = "left"
+        elif ln.x0 >= mid - tol and ln.x1 > mid + tol:
+            ln.col = "right"
+        else:
+            ln.col = "full"
+    total = sum(len(l.text) for l in lines) or 1
+    n_left = sum(1 for l in lines if l.col == "left")
+    n_right = sum(1 for l in lines if l.col == "right")
+    half_width = sum(len(l.text) for l in lines if l.col != "full") / total
+    # a real right column has a common left edge; a split justified line does not
+    right_x = Counter(round(l.x0 / 2) for l in lines if l.col == "right")
+    edge_share = (max(right_x.values()) / n_right) if n_right else 0.0
+    if (half_width < cfg["two_column_min_share"] or n_left == 0 or n_right == 0
+            or (n_right >= 4 and edge_share < 0.4)):
+        for ln in lines:
+            ln.col = "full"
+        return 1, _rows(lines)
+
+    # Two columns: full-width lines cut the page into horizontal bands.
+    # In each band: the whole left column, then the whole right column.
+    fulls = sorted([l for l in lines if l.col == "full"], key=lambda l: l.y0)
+    columns = [l for l in lines if l.col != "full"]
+    bands: list[list[Line]] = [[] for _ in range(len(fulls) + 1)]
+    cuts = [(f.y0 + f.y1) / 2 for f in fulls]
+    for ln in columns:
+        centre = (ln.y0 + ln.y1) / 2
+        bands[bisect.bisect_right(cuts, centre)].append(ln)
+    ordered: list[Line] = []
+    for i, band in enumerate(bands):
+        ordered.extend(_rows([l for l in band if l.col == "left"]))
+        ordered.extend(_rows([l for l in band if l.col == "right"]))
+        if i < len(fulls):
+            ordered.append(fulls[i])
+    return 2, ordered
+
+
+# ----------------------------------------------------------------- hyphen repair
+
+def _vocabulary(lines: list[Line]) -> tuple[Counter, Counter]:
+    """Words seen in the document, not counting fragments at line ends."""
+    vocab: Counter = Counter()
+    hyph: Counter = Counter()
+    for ln in lines:
+        words = ln.text.split()
+        if words and words[-1].endswith("-"):
+            words = words[:-1]
+        for w in words[1:] if words else []:  # first word may be a fragment
+            for token in re.findall(r"[A-Za-z][A-Za-z-]*[A-Za-z]", w):
+                if "-" in token:
+                    hyph[token.lower()] += 1
+                    for part in token.split("-"):
+                        vocab[part.lower()] += 1
+                else:
+                    vocab[token.lower()] += 1
+        if words:
+            for token in re.findall(r"[A-Za-z][A-Za-z-]*[A-Za-z]", words[0]):
+                if "-" in token:
+                    hyph[token.lower()] += 1
+    return vocab, hyph
+
+
+def _join_hyphen(left_line: str, right_line: str, vocab: Counter, hyph: Counter,
+                 page: int, decisions: list[HyphenDecision]) -> tuple[str, bool]:
+    """Join two lines when the first ends in a hyphen.
+
+    Returns (joined text, handled). handled is False when the lines should be
+    joined with a normal space instead.
+    """
+    m_left = re.search(r"([A-Za-z]+)-$", left_line)
+    if not m_left:
+        return left_line + " " + right_line, False
+    m_right = re.match(r"([A-Za-z0-9]+)", right_line)
+    if not m_right:
+        return left_line + right_line, True
+    a, b = m_left.group(1), m_right.group(1)
+    left_tok = left_line.split()[-1][:-1]          # e.g. "state-of" from "state-of-"
+    right_tok = right_line.split()[0] if right_line.split() else b
+    right_tok = re.sub(r"[^A-Za-z0-9-]+$", "", right_tok)  # drop trailing punctuation
+    if not b[0].islower():
+        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", "keep: next starts with capital or digit"))
+        return left_line + right_line, True  # ResNet-50, Multi-Head
+    joined = (a + b).lower()
+    hyphenated = f"{a}-{b}".lower()
+    full_hyph = f"{left_tok}-{right_tok}".lower()
+    if "-" in left_tok or "-" in right_tok or hyph.get(full_hyph, 0):
+        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", "keep: part of a hyphenated compound"))
+        return left_line + right_line, True
+    if vocab.get(joined, 0) > hyph.get(hyphenated, 0):
+        rule, keep = "join: word seen unhyphenated in this document", False
+    elif hyph.get(hyphenated, 0) > 0:
+        rule, keep = "keep: compound seen hyphenated in this document", True
+    elif len(a) >= 3 and vocab.get(a.lower(), 0) and vocab.get(b.lower(), 0) and len(b) >= 3:
+        rule, keep = "keep: both parts are words in this document", True
+    else:
+        rule, keep = "join: default for line-end hyphen", False
+    if keep:
+        text = left_line + right_line
+        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", rule))
+    else:
+        text = left_line[:-1] + right_line
+        decisions.append(HyphenDecision(page, a, b, a + b, rule))
+    return text, True
+
+
+# ----------------------------------------------------------------- headings
+
+def _heading_info(text: str) -> tuple[str, str, int] | None:
+    t = text.strip()
+    if not t or len(t) > 120 or len(t.split()) > 14:
+        return None
+    if t.endswith((".", ",", ";", ":")) and not re.match(r"^\d+\.$", t):
+        if not re.match(r"^\d+(\.\d+)*\.\s", t):
+            return None
+    m = _NUMBERED.match(t)
+    if m:
+        num, title = m.group("num"), m.group("title").strip()
+        if not re.match(r"[A-Z]", title):
+            return None
+        if re.match(r"^\d", num) and len(re.sub(r"\D", "", num)) > 0 and not re.search(r"[A-Za-z]{2}", title):
+            return None
+        level = num.count(".") + 1
+        return num, title, level
+    low = re.sub(r"[^a-z ]", "", t.lower()).strip()
+    if low in UNNUMBERED_HEADINGS:
+        return "", t, 1
+    return None
+
+
+def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True) -> tuple[str, str, int] | None:
+    if not ln.bold:
+        return None
+    if ln.size < body_size - 0.6:
+        return None
+    info = _heading_info(ln.text)
+    if info and re.match(r"^[A-Z]", info[0]) and not seen_numeric:
+        return None  # "A ..." before any numbered section is a title or sentence, not appendix A
+    return info
+
+
+# ----------------------------------------------------------------- assembly
+
+def _build_chunks(lines: list[Line], body_size: float, vocab: Counter, hyph: Counter,
+                  result: PdfResult, cfg: dict[str, Any]) -> None:
+    max_chars = int(cfg["max_chunk_chars"])
+    chunks: list[Chunk] = []
+    section, number, level = "Front matter", "", 0
+    paragraphs: list[Paragraph] = []
+
+    para_text = ""
+    para_starts: list[tuple[int, int]] = []
+    para_page = 0
+    para_end = 0
+    prev: Line | None = None
+
+    def flush_para() -> None:
+        nonlocal para_text, para_starts, para_page, para_end
+        text = para_text.rstrip()  # lines are already single-spaced, so offsets stay valid
+        if text:
+            paragraphs.append(Paragraph(text=text, page=para_page, page_end=para_end,
+                                        line_starts=para_starts or [(0, para_page)]))
+        para_text, para_starts, para_page, para_end = "", [], 0, 0
+
+    def flush_chunk() -> None:
+        nonlocal paragraphs
+        flush_para()
+        if paragraphs:
+            for part in _split_long(paragraphs, max_chars):
+                chunks.append(Chunk(index=len(chunks), section=section, section_number=number, level=level,
+                                    page_start=part[0].page, page_end=max(p.page_end for p in part),
+                                    paragraphs=part))
+        paragraphs = []
+
+    # left edge of each column on each page, to spot first-line indents
+    edges: dict[tuple[int, str], Counter] = defaultdict(Counter)
+    for ln in lines:
+        edges[(ln.page, ln.col)][round(ln.x0)] += 1
+    col_left: dict[tuple[int, str], int] = {}
+    for k, c in edges.items():
+        common = [x for x, n in c.items() if n >= max(2, c.most_common(1)[0][1] // 3)]
+        col_left[k] = min(common) if common else min(c)
+
+    # typical line pitch (top-to-top distance) per page and column
+    pitches: dict[tuple[int, str], list[float]] = defaultdict(list)
+    for a, b in zip(lines, lines[1:]):
+        if a.page == b.page and a.col == b.col:
+            d = b.y0 - a.y0
+            if 0 < d < 3 * max(a.size, 1):
+                pitches[(a.page, a.col)].append(d)
+    pitch = {k: sorted(v)[len(v) // 2] for k, v in pitches.items()}
+
+    # right edge of each column; justified text lets a short line mark a paragraph end
+    rights: dict[tuple[int, str], Counter] = defaultdict(Counter)
+    for ln in lines:
+        rights[(ln.page, ln.col)][round(ln.x1)] += 1
+    col_right: dict[tuple[int, str], float] = {}
+    justified: dict[tuple[int, str], bool] = {}
+    for k, c in rights.items():
+        edge, _ = max(c.items(), key=lambda kv: (sum(n for x, n in c.items() if abs(x - kv[0]) <= 2), kv[0]))
+        near = sum(n for x, n in c.items() if abs(x - edge) <= 2)
+        col_right[k] = edge
+        justified[k] = sum(c.values()) >= 6 and near / sum(c.values()) >= 0.5
+
+    def short_end(ln: Line) -> bool:
+        k = (ln.page, ln.col)
+        width = col_right.get(k, ln.x1) - col_left.get(k, ln.x0)
+        return justified.get(k, False) and col_right[k] - ln.x1 > 0.08 * max(width, 1)
+
+    def indented(ln: Line) -> bool:
+        return ln.x0 - col_left.get((ln.page, ln.col), ln.x0) > 0.8 * max(ln.size, 1)
+
+    seen_numeric = False
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        info = _is_heading_line(ln, body_size, seen_numeric)
+        if info:
+            # a heading may wrap onto a second bold line of the same size
+            text = ln.text
+            j = i + 1
+            while (j < len(lines) and lines[j].bold and abs(lines[j].size - ln.size) < 0.6
+                   and lines[j].page == ln.page and lines[j].col == ln.col
+                   and 0 <= lines[j].y0 - ln.y1 < 1.2 * max(ln.size, 1)
+                   and len(text) + len(lines[j].text) < 120 and not _is_heading_line(lines[j], body_size, seen_numeric)):
+                text = text + " " + lines[j].text
+                j += 1
+            info = _heading_info(text) or info
+            flush_chunk()
+            number, title, level = info
+            if re.match(r"^\d", number):
+                seen_numeric = True
+            section = title if not number else f"{number} {title}"
+            result.headings.append(Heading(text=text, number=number, title=title, level=level, page=ln.page))
+            prev = None
+            i = j
+            continue
+
+        new_para = False
+        if prev is None or not para_text:
+            new_para = True
+        elif _CAPTION.match(ln.text):
+            new_para = True  # "Figure 2:" / "Table 1." starts a caption
+        elif ln.page == prev.page and (ln.col == "full") != (prev.col == "full"):
+            new_para = True  # moving between column text and a full-width line
+        elif ln.page != prev.page or ln.col != prev.col:
+            # column or page change: a paragraph usually continues
+            new_para = bool(re.search(r"[.!?:]$", para_text.rstrip())) and (
+                indented(ln) or short_end(prev) or (ln.col == "full") != (prev.col == "full"))
+        else:
+            step = ln.y0 - prev.y0
+            usual = pitch.get((ln.page, ln.col), 1.2 * max(ln.size, 1))
+            if step > 1.3 * usual or step < -0.5 * usual:
+                new_para = True
+            elif abs(ln.size - prev.size) > 1.0:
+                new_para = True
+            elif indented(ln) and not indented(prev) and re.search(r"[.!?:]$", para_text.rstrip()):
+                new_para = True  # first-line indent after a finished sentence
+        if new_para:
+            flush_para()
+            para_page = ln.page
+        if not para_text:
+            para_text = ln.text
+            para_starts = [(0, ln.page)]
+            para_page = para_page or ln.page
+        else:
+            if para_text.endswith("-"):
+                joined, handled = _join_hyphen(para_text, ln.text, vocab, hyph, ln.page,
+                                               result.hyphen_decisions)
+                offset = len(joined) - len(ln.text)
+                para_text = joined
+            else:
+                offset = len(para_text) + 1
+                para_text = para_text + " " + ln.text
+            para_starts.append((offset, ln.page))
+        para_end = ln.page
+        prev = ln
+        i += 1
+    flush_chunk()
+    result.chunks = chunks
+
+
+def _split_long(paragraphs: list[Paragraph], max_chars: int) -> list[list[Paragraph]]:
+    parts: list[list[Paragraph]] = []
+    current: list[Paragraph] = []
+    size = 0
+    for p in paragraphs:
+        if current and size + len(p.text) > max_chars:
+            parts.append(current)
+            current, size = [], 0
+        current.append(p)
+        size += len(p.text) + 2
+    if current:
+        parts.append(current)
+    return parts

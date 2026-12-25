@@ -1,0 +1,12 @@
+# Settings for the research assistant. Paths are relative to this file.
+database: data/library.sqlite   # data/ is in .gitignore, never committed
+
+library_folders: []              # folders of PDFs to read, e.g. ["C:/Users/Rabia/Papers"]
+
+pdf:
+  header_footer_margin: 0.09     # top/bottom share of the page where headers and footers live
+  header_footer_min_repeat: 0.3  # a margin line repeated on this share of pages is removed
+  scanned_min_chars: 25          # fewer text characters than this on a page = no text layer
+  scanned_min_image_cover: 0.4   # ...and images covering this share of the page = scanned
+  two_column_min_share: 0.5      # share of a page's text in half-width lines for two columns
+  max_chunk_chars: 3000          # long sections are split at paragraph breaks (same section)
