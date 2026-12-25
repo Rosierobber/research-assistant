@@ -268,8 +268,8 @@ def _read(p: Path, cfg: dict[str, Any], result: PdfResult) -> PdfResult:
         pg.columns = cols
         ordered.extend(page_ordered)
 
-    vocab, hyph_vocab = _vocabulary(ordered)
-    _build_chunks(ordered, body_size, vocab, hyph_vocab, result, cfg)
+    vocab = _vocabulary(ordered)
+    _build_chunks(ordered, body_size, vocab, result, cfg)
 
     if kinds["scanned"]:
         result.status = STATUS_PARTLY_SCANNED
@@ -495,35 +495,64 @@ def _order_page(lines: list[Line], width: float, cfg: dict[str, Any]) -> tuple[i
 
 # ----------------------------------------------------------------- hyphen repair
 
-def _vocabulary(lines: list[Line]) -> tuple[Counter, Counter]:
-    """Words seen in the document, not counting fragments at line ends."""
-    vocab: Counter = Counter()
+_SUFFIXES = ("ations", "ation", "ments", "ment", "ings", "ing", "edly", "ers", "est", "ies", "ied",
+             "ed", "es", "er", "ly", "s")
+
+
+def _stem(word: str) -> str:
+    """Very small suffix stripper, so 'aligned' and 'aligning' both give 'align'."""
+    w = word.lower()
+    for suf in _SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            return w[: -len(suf)]
+    return w
+
+
+@dataclass
+class Vocabulary:
+    """Words seen in this document (never fragments next to a line-end hyphen)."""
+    words: Counter
+    hyphenated: Counter
+    stems: set[str]
+
+    def count(self, word: str) -> int:
+        return self.words.get(word.lower(), 0)
+
+    def knows(self, word: str) -> bool:
+        w = word.lower()
+        return self.words.get(w, 0) > 0 or _stem(w) in self.stems
+
+
+def _vocabulary(lines: list[Line]) -> Vocabulary:
+    words: Counter = Counter()
     hyph: Counter = Counter()
+    prev_hyphen = False
     for ln in lines:
-        words = ln.text.split()
-        if words and words[-1].endswith("-"):
-            words = words[:-1]
-        for w in words[1:] if words else []:  # first word may be a fragment
+        tokens = ln.text.split()
+        ends_hyphen = bool(tokens) and tokens[-1].endswith("-")
+        if ends_hyphen:
+            tokens = tokens[:-1]          # left fragment of a broken word
+        if prev_hyphen and tokens:
+            tokens = tokens[1:]           # right fragment of a broken word
+        for w in tokens:
             for token in re.findall(r"[A-Za-z][A-Za-z-]*[A-Za-z]", w):
                 if "-" in token:
                     hyph[token.lower()] += 1
                     for part in token.split("-"):
-                        vocab[part.lower()] += 1
+                        words[part.lower()] += 1
                 else:
-                    vocab[token.lower()] += 1
-        if words:
-            for token in re.findall(r"[A-Za-z][A-Za-z-]*[A-Za-z]", words[0]):
-                if "-" in token:
-                    hyph[token.lower()] += 1
-    return vocab, hyph
+                    words[token.lower()] += 1
+        prev_hyphen = ends_hyphen
+    return Vocabulary(words, hyph, {_stem(w) for w in words})
 
 
-def _join_hyphen(left_line: str, right_line: str, vocab: Counter, hyph: Counter,
+def _join_hyphen(left_line: str, right_line: str, vocab: Vocabulary,
                  page: int, decisions: list[HyphenDecision]) -> tuple[str, bool]:
     """Join two lines when the first ends in a hyphen.
 
-    Returns (joined text, handled). handled is False when the lines should be
-    joined with a normal space instead.
+    Decides from words used elsewhere in the same document (no word list is
+    built in). Returns (joined text, handled); handled is False when the lines
+    should be joined with a normal space instead.
     """
     m_left = re.search(r"([A-Za-z]+)-$", left_line)
     if not m_left:
@@ -535,30 +564,37 @@ def _join_hyphen(left_line: str, right_line: str, vocab: Counter, hyph: Counter,
     left_tok = left_line.split()[-1][:-1]          # e.g. "state-of" from "state-of-"
     right_tok = right_line.split()[0] if right_line.split() else b
     right_tok = re.sub(r"[^A-Za-z0-9-]+$", "", right_tok)  # drop trailing punctuation
-    if not b[0].islower():
-        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", "keep: next starts with capital or digit"))
-        return left_line + right_line, True  # ResNet-50, Multi-Head
     joined = (a + b).lower()
     hyphenated = f"{a}-{b}".lower()
     full_hyph = f"{left_tok}-{right_tok}".lower()
-    if "-" in left_tok or "-" in right_tok or hyph.get(full_hyph, 0):
-        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", "keep: part of a hyphenated compound"))
-        return left_line + right_line, True
-    if vocab.get(joined, 0) > hyph.get(hyphenated, 0):
-        rule, keep = "join: word seen unhyphenated in this document", False
-    elif hyph.get(hyphenated, 0) > 0:
-        rule, keep = "keep: compound seen hyphenated in this document", True
-    elif len(a) >= 3 and vocab.get(a.lower(), 0) and vocab.get(b.lower(), 0) and len(b) >= 3:
-        rule, keep = "keep: both parts are words in this document", True
-    else:
-        rule, keep = "join: default for line-end hyphen", False
-    if keep:
-        text = left_line + right_line
-        decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", rule))
-    else:
-        text = left_line[:-1] + right_line
+    hyph_count = vocab.hyphenated.get(hyphenated, 0)
+    if full_hyph != hyphenated:
+        hyph_count += vocab.hyphenated.get(full_hyph, 0)
+
+    def done(keep: bool, rule: str) -> tuple[str, bool]:
+        if keep:
+            decisions.append(HyphenDecision(page, a, b, f"{a}-{b}", rule))
+            return left_line + right_line, True
         decisions.append(HyphenDecision(page, a, b, a + b, rule))
-    return text, True
+        return left_line[:-1] + right_line, True
+
+    if not b[0].islower():
+        # PAS-CAL -> PASCAL when the whole word appears elsewhere; ResNet-50, Multi-Head stay
+        if b[0].isalpha() and vocab.count(joined) > hyph_count:
+            return done(False, "join: capital word seen unhyphenated in this document")
+        return done(True, "keep: next starts with capital or digit")
+    if "-" in left_tok or "-" in right_tok or vocab.hyphenated.get(full_hyph, 0):
+        return done(True, "keep: part of a hyphenated compound")
+    joined_count = vocab.count(joined)
+    if joined_count > hyph_count:
+        return done(False, "join: word seen unhyphenated in this document")
+    if hyph_count > 0:
+        return done(True, "keep: compound seen hyphenated in this document")
+    if vocab.knows(joined):
+        return done(False, "join: a form of the word is used in this document")
+    if len(a) >= 3 and len(b) >= 3 and vocab.knows(a) and vocab.knows(b):
+        return done(True, "keep: joined word unknown, both halves are words in this document")
+    return done(False, "join: default for line-end hyphen")
 
 
 # ----------------------------------------------------------------- headings
@@ -585,7 +621,19 @@ def _heading_info(text: str) -> tuple[str, str, int] | None:
     return None
 
 
-def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True) -> tuple[str, str, int] | None:
+def _looks_like_title(text: str) -> bool:
+    t = text.strip()
+    words = t.split()
+    if not 1 <= len(words) <= 8 or t.endswith((".", ",", ";", ":")):
+        return False
+    if not re.match(r"[A-Z]", t) or re.match(r"^(?:Figure|Fig\.|Table|Algorithm)\b", t):
+        return False
+    letters = sum(c.isalpha() for c in t)
+    return letters >= 0.8 * len(t.replace(" ", ""))
+
+
+def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
+                     section_sizes: set[float] | None = None) -> tuple[str, str, int] | None:
     if not ln.bold:
         return None
     if ln.size < body_size - 0.6:
@@ -593,12 +641,17 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True) -> t
     info = _heading_info(ln.text)
     if info and re.match(r"^[A-Z]", info[0]) and not seen_numeric:
         return None  # "A ..." before any numbered section is a title or sentence, not appendix A
+    if info is None and seen_numeric and section_sizes and ln.size > body_size + 0.5:
+        # unnumbered heading in the same style as the numbered sections (e.g. an appendix
+        # section written with \section*): same bold size, short, title-like
+        if any(abs(ln.size - s) <= 0.3 for s in section_sizes) and _looks_like_title(ln.text):
+            return "", ln.text.strip(), 1
     return info
 
 
 # ----------------------------------------------------------------- assembly
 
-def _build_chunks(lines: list[Line], body_size: float, vocab: Counter, hyph: Counter,
+def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
                   result: PdfResult, cfg: dict[str, Any]) -> None:
     max_chars = int(cfg["max_chunk_chars"])
     chunks: list[Chunk] = []
@@ -668,10 +721,11 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Counter, hyph: Cou
         return ln.x0 - col_left.get((ln.page, ln.col), ln.x0) > 0.8 * max(ln.size, 1)
 
     seen_numeric = False
+    section_sizes: set[float] = set()  # sizes of numbered top-level headings seen so far
     i = 0
     while i < len(lines):
         ln = lines[i]
-        info = _is_heading_line(ln, body_size, seen_numeric)
+        info = _is_heading_line(ln, body_size, seen_numeric, section_sizes)
         if info:
             # a heading may wrap onto a second bold line of the same size
             text = ln.text
@@ -679,14 +733,17 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Counter, hyph: Cou
             while (j < len(lines) and lines[j].bold and abs(lines[j].size - ln.size) < 0.6
                    and lines[j].page == ln.page and lines[j].col == ln.col
                    and 0 <= lines[j].y0 - ln.y1 < 1.2 * max(ln.size, 1)
-                   and len(text) + len(lines[j].text) < 120 and not _is_heading_line(lines[j], body_size, seen_numeric)):
+                   and len(text) + len(lines[j].text) < 120 and not _is_heading_line(lines[j], body_size, seen_numeric, section_sizes)):
                 text = text + " " + lines[j].text
                 j += 1
-            info = _heading_info(text) or info
+            info = _heading_info(text) or (("", text.strip(), 1) if info[0] == "" and text != ln.text
+                                           and _looks_like_title(text) else info)
             flush_chunk()
             number, title, level = info
             if re.match(r"^\d", number):
                 seen_numeric = True
+                if level == 1:
+                    section_sizes.add(ln.size)
             section = title if not number else f"{number} {title}"
             result.headings.append(Heading(text=text, number=number, title=title, level=level, page=ln.page))
             prev = None
@@ -722,7 +779,7 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Counter, hyph: Cou
             para_page = para_page or ln.page
         else:
             if para_text.endswith("-"):
-                joined, handled = _join_hyphen(para_text, ln.text, vocab, hyph, ln.page,
+                joined, handled = _join_hyphen(para_text, ln.text, vocab, ln.page,
                                                result.hyphen_decisions)
                 offset = len(joined) - len(ln.text)
                 para_text = joined

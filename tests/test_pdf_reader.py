@@ -63,7 +63,8 @@ def test_headers_footers_and_stamp_removed(tmp_path):
     r = read_pdf(pdf)
     text = r.text
     assert key.header not in text
-    assert "arXiv:" not in text
+    assert "arXiv:2601.00001v1" not in text          # the side stamp is gone
+    assert "arXiv:1607.06450" in text                # a citation in the references is kept
     removed = [t for _, t in r.removed_margin_lines]
     assert removed.count(key.header) == key.pages
     # printed footer numbers (PDF index + 4) were removed as page numbers

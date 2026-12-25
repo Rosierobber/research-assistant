@@ -202,7 +202,8 @@ class Layout:
 def make_paper(path: str | Path, *, seed: int = 1, columns: int = 2, sections: int = 5,
                paras_per_section: int = 3, header: str | None = "Proceedings of the Synthetic Testing Workshop 2026",
                footer_numbers: bool = True, stamp: str | None = "arXiv:2601.00001v1 [cs.CL] 1 Jan 2026",
-               para_gap: float = 0.0, subsections: bool = True) -> PaperKey:
+               para_gap: float = 0.0, subsections: bool = True,
+               unnumbered: list[str] | None = None) -> PaperKey:
     rng = random.Random(seed)
     title = "A Synthetic Study of Reading Order in Test Documents"
     key = PaperKey(title=title, header=header or "")
@@ -222,8 +223,12 @@ def make_paper(path: str | Path, *, seed: int = 1, columns: int = 2, sections: i
             sub = f"{s + 1}.1 Details of Part {s + 1}"
             lay.heading(sub)
             lay.paragraph(sub, make_text(rng, 4))
+    for name in unnumbered or []:  # e.g. an appendix section written with \section*
+        lay.heading(name)
+        lay.paragraph(name, make_text(rng, 4))
     lay.heading("References")
-    refs = "[1] A. Author and B. Writer. A paper about testing. In Proc. Synthetic Conf., 2025."
+    refs = ("[1] A. Author and B. Writer. A paper about testing. In Proc. Synthetic Conf., 2025. "
+            "[2] C. Person. Layer normalization. arXiv preprint arXiv:1607.06450, 2016.")
     lay.paragraph("References", refs)
     key.pages = doc.page_count
     doc.save(str(path))
@@ -354,3 +359,15 @@ def make_story_paper(path: str | Path, *, seed: int = 7, sections: int = 5, colu
     with pymupdf.open(str(path)) as doc:
         key.pages = doc.page_count
     return key
+
+
+def make_lines_pdf(path: str | Path, lines: list[str]) -> None:
+    """One column of lines placed exactly as given (one paragraph, no wrapping)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    y = TOP + BODY_SIZE
+    for text in lines:
+        page.insert_text((MARGIN_X, y), text, fontname=BODY_FONT, fontsize=BODY_SIZE)
+        y += LEADING
+    doc.save(str(path))
+    doc.close()

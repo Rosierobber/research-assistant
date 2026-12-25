@@ -23,7 +23,8 @@ from research_assistant.ingest import sentence_rows
 from research_assistant.pdf_reader import read_pdf
 
 from .latex_key import build_key
-from .score import heading_scores, hyphen_scores_latex, order_scores, page_scores
+from .score import (arxiv_mentions, heading_scores, hyphen_scores_latex, order_scores, own_stamp_count,
+                    page_scores)
 
 PAPERS = {"1512.03385": "ResNet", "1810.04805": "BERT", "1706.03762": "Transformer"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -109,9 +110,10 @@ def evaluate_paper(aid: str) -> dict:
     _, sents = sentence_rows("eval", result)
     heads = heading_scores(key.headings, [h.text for h in result.headings])
     order = order_scores(key.paragraphs, result.text)
-    hyph = hyphen_scores_latex(result.hyphen_decisions, key.words, key.hyphenated)
+    hyph = hyphen_scores_latex(result.hyphen_decisions, key.words, key.hyphenated, key.source_text)
     pages = page_scores(str(pdf), [(s["original_text"], s["page"]) for s in sents])
-    stamp_left = sum("arxiv:" in c.text.lower() for c in result.chunks)
+    texts = [c.text for c in result.chunks]
+    stamp_left = own_stamp_count(texts, aid)
     return {
         "paper": PAPERS[aid], "arxiv_id": aid, "status": result.status, "pages": result.page_count,
         "two_column_pages": sum(1 for p in result.pages if p.columns == 2),
@@ -125,6 +127,7 @@ def evaluate_paper(aid: str) -> dict:
         "page_mapping_accuracy": str(pages["accuracy"]), "page_wrong": pages["wrong"],
         "margin_lines_removed": len(result.removed_margin_lines),
         "chunks_still_containing_arxiv_stamp": stamp_left,
+        "arxiv_mentions_kept": arxiv_mentions(texts),
     }
 
 
@@ -148,12 +151,14 @@ def main(argv: list[str] | None = None) -> int:
               f"two-column pages={rep['two_column_pages']}")
         for k in ("heading_recall", "heading_precision", "paragraph_coverage", "reading_order_adjacent",
                   "reading_order_pairs", "hyphen_repair_accuracy", "page_mapping_accuracy",
-                  "margin_lines_removed", "chunks_still_containing_arxiv_stamp"):
+                  "margin_lines_removed", "chunks_still_containing_arxiv_stamp", "arxiv_mentions_kept"):
             print(f"  {k}: {rep[k]}")
         if rep["headings_missing"]:
             print(f"  missing headings: {rep['headings_missing']}")
         if rep["headings_extra"]:
             print(f"  extra headings: {rep['headings_extra']}")
+        for w in rep["hyphen_wrong"]:
+            print(f"  hyphen: {w}")
     if args.json:
         Path(args.json).write_text(json.dumps(reports, indent=2), encoding="utf-8")
     return 0

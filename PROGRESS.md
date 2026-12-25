@@ -4,7 +4,7 @@ Build order is in SPEC.md. Each step stops for Rabia's approval.
 
 ## Step 1: Core and PDF reader (branch `claude/step-1-core-pdf-reader-3gql9v`)
 
-Status: built, waiting for approval. The arXiv check could not run here (see below).
+Status: fixes for arXiv run 1 done; waiting for arXiv run 2 and approval.
 
 ### What was built
 - `.gitignore` first: PDFs, .tex/.bib, .docx, CSVs, results/, figures/, images, audio,
@@ -41,7 +41,7 @@ Status: built, waiting for approval. The arXiv check could not run here (see bel
 - Sentence IDs include the file's hash, so a changed file gets new IDs; the old ones stay.
 
 ### Test results (cloud machine, Linux, Python 3.11.18, PyMuPDF 1.28.7)
-`python -m pytest -v` -> `65 passed, 3 skipped`. The 3 skipped tests are the arXiv papers.
+First build: `python -m pytest -v` -> `65 passed, 3 skipped`. The 3 skipped tests are the arXiv papers.
 
 `python -m eval.synthetic_eval --papers 80` (synthetic papers with an exact answer key; 60 laid out
 by the test factory, 20 by MuPDF's own HTML layout engine with justified text):
@@ -51,10 +51,41 @@ by the test factory, 20 by MuPDF's own HTML layout engine with justified text):
 - reading order (adjacent paragraphs): 1668/1668
 - sentence page numbers vs raw page text: 6920/6920
 
+### arXiv run 1 (by Rabia, cloud Linux, commit e5de1c1)
+Only the figures reported in her message are recorded here; the full score table was not passed on.
+- pytest: 65 passed, 3 failed (the three arXiv tests).
+- All 3 failed on `chunks_still_containing_arxiv_stamp`: the check counted any "arXiv:" text, so
+  citations in the references were flagged. The real side stamp was removed in all 3 papers.
+- Transformer hyphen repair: 9/13 (69.2%), below the 90% mark. Wrong: sequence-aligned ->
+  sequencealigned (twice), source-target -> sourcetarget; plus Berkeley-Parser (key unclear).
+- Smaller misses: BERT right-side -> rightside; ResNet PASCAL -> PAS-CAL.
+- Transformer heading "Attention Visualizations" missed.
+
+### Fixes after arXiv run 1 (commit after e5de1c1)
+1. Stamp check now looks only for the paper's own stamp (`arXiv:<id>vN [category]`); citations are
+   counted separately for information (`arxiv_mentions_kept`). Tests: `test_stamp_check_counts_only_
+   the_papers_own_stamp`, `test_reader_removes_stamp_but_keeps_arxiv_citations`.
+2. Hyphen repair (no word list, no hard-coded words): the document vocabulary now also counts the
+   first word of each line (only real fragments next to a hyphen are left out) and matches simple word
+   forms (aligned / aligning -> align). If the joined word is unknown but both halves are words in the
+   document, the hyphen is kept. A capitalised break (PAS-CAL) is joined when the whole word appears
+   elsewhere in the document. Tests: `test_compound_kept_when_joined_word_unknown`,
+   `test_capital_word_joined_when_seen_whole`, `test_ordinary_breaks_still_joined`.
+   The eval now prints how the LaTeX source writes each wrongly scored word (joined / hyphen / space),
+   to settle answer-key questions such as Berkeley-Parser.
+3. Headings: an unnumbered bold line in the same size as the numbered sections, short and title-like,
+   after the first numbered section, is now a heading (e.g. an appendix written with \section*).
+   Tests: `test_unnumbered_appendix_heading_found`, `test_bold_body_size_line_is_not_a_heading`.
+No pass mark was changed.
+
+After the fixes, on this cloud machine: `python -m pytest -q` -> `72 passed, 3 skipped`;
+synthetic benchmark unchanged (paragraphs 1746/1748, headings 788/788, hyphens 2190/2190,
+order 1668/1668, sentence pages 6920/6920).
+arXiv run 2 is still needed: arxiv.org is blocked on the build machine, so the fixes have not been
+scored on the real papers, and ResNet/BERT have not been re-checked for changes.
+
 ### Broken / not done
-- arXiv check NOT run: this cloud machine is not allowed to reach arxiv.org (proxy refused it).
-  So there are no measured numbers on 1512.03385, 1810.04805, 1706.03762 yet.
-- Branch not pushed: GitHub refused access (Claude GitHub App not connected for this repo).
+- The arXiv check cannot run on the build machine (arxiv.org is blocked there).
 
 ### Uncertain
 - The synthetic scores are high partly because the reader was tuned on these layouts. Real papers

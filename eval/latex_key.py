@@ -24,6 +24,7 @@ class LatexKey:
     paragraphs: list[str] = field(default_factory=list)
     words: set[str] = field(default_factory=set)             # every word in the source body (lowercase)
     hyphenated: set[str] = field(default_factory=set)        # compounds written with a hyphen
+    source_text: str = ""                                    # plain text of the body, for diagnostics
 
 
 def _strip_comments(tex: str) -> str:
@@ -131,6 +132,7 @@ def build_key(src_dir: str | Path) -> LatexKey:
         if len(words) >= 12:
             key.paragraphs.append(text)
     plain_body = _plain(work)
+    key.source_text = plain_body
     for w in re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*", plain_body):
         if "-" in w:
             key.hyphenated.add(w.lower())

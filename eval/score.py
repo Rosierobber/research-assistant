@@ -86,7 +86,31 @@ def order_scores(key_paragraphs: list[str], got_text: str, window: int = 6) -> d
             "pair_order": Score(concordant, pairs)}
 
 
-def hyphen_scores_latex(decisions, key_words: set[str], key_hyph: set[str]) -> dict:
+def own_stamp_count(texts: list[str], arxiv_id: str) -> int:
+    """Chunks that still hold the paper's own arXiv side stamp, e.g.
+    'arXiv:1706.03762v7 [cs.CL] 2 Aug 2023'. Citations such as
+    'arXiv preprint arXiv:1607.06450' are not stamps and are not counted."""
+    stamp = re.compile(r"arXiv:\s*" + re.escape(arxiv_id) + r"(?:v\d+)?\s*\[[^\]]+\]", re.I)
+    return sum(1 for t in texts if stamp.search(t))
+
+
+def arxiv_mentions(texts: list[str]) -> int:
+    """All 'arXiv:' mentions (citations included), for information only."""
+    return sum(len(re.findall(r"arxiv:", t, re.I)) for t in texts)
+
+
+def source_forms(word_a: str, word_b: str, source_text: str) -> str:
+    """How the source writes a broken word: joined, hyphenated, spaced (for checking the key)."""
+    a, b = re.escape(word_a), re.escape(word_b)
+    forms = {
+        "joined": len(re.findall(rf"\b{a}{b}\b", source_text, re.I)),
+        "hyphen": len(re.findall(rf"\b{a}-{b}\b", source_text, re.I)),
+        "space": len(re.findall(rf"\b{a}\s+{b}\b", source_text, re.I)),
+    }
+    return ", ".join(f"{k}={v}" for k, v in forms.items())
+
+
+def hyphen_scores_latex(decisions, key_words: set[str], key_hyph: set[str], source_text: str = "") -> dict:
     correct = total = 0
     wrong: list[str] = []
     for d in decisions:
@@ -103,7 +127,8 @@ def hyphen_scores_latex(decisions, key_words: set[str], key_hyph: set[str]) -> d
         if d.result.lower() == expected:
             correct += 1
         else:
-            wrong.append(f"p.{d.page}: {d.left}-|{d.right} -> {d.result} (source: {expected})")
+            note = f"; source has {source_forms(d.left, d.right, source_text)}" if source_text else ""
+            wrong.append(f"p.{d.page}: {d.left}-|{d.right} -> {d.result} (key expects: {expected}{note})")
     return {"accuracy": Score(correct, total), "wrong": wrong[:20]}
 
 
