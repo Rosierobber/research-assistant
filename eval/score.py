@@ -209,15 +209,55 @@ def body_text_size(doc: "pymupdf.Document") -> float:
     return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
+def page_gap(boxes: list[tuple[tuple, float]], width: float, body: float) -> tuple[float, float] | None:
+    """The empty vertical gap between two columns, found from the text itself (written apart
+    from the reader's own code, so the check does not share its mistakes). Over the middle half
+    of the page, the gap is the stretch, at least 3 pt wide, covered by the fewest text lines,
+    with at least 3 text lines (not tiny print, at least 15% of the page wide) wholly on each
+    side and more lines beside it than across it.
+    Page width / 2 is never assumed."""
+    text = [(bb, sz) for bb, sz in boxes if sz >= body - 2.5 and bb[2] - bb[0] > 0.5]
+    lo, hi = int(width * 0.25), int(width * 0.75) + 1
+    cover = [sum(1 for bb, _ in text if bb[0] <= x <= bb[2]) for x in range(lo, hi)]
+    if not cover:
+        return None
+    best = None
+    for level in sorted(set(cover))[:3]:
+        x = 0
+        while x < len(cover):
+            if cover[x] > level:
+                x += 1
+                continue
+            start = x
+            while x < len(cover) and cover[x] <= level:
+                x += 1
+            g0, g1 = lo + start - 0.5, lo + x - 0.5
+            if g1 - g0 < 3:
+                continue
+            left = [(bb, sz) for bb, sz in text if bb[2] <= g0 + 0.5]
+            right = [(bb, sz) for bb, sz in text if bb[0] >= g1 - 0.5]
+            nb = lambda side: sum(1 for bb, sz in side if bb[2] - bb[0] >= 0.15 * width)
+            across = len(text) - len(left) - len(right)
+            if nb(left) < 3 or nb(right) < 3 or across > min(len(left), len(right)):
+                continue
+            score = (min(nb(left), nb(right)), -across)
+            if best is None or score > best[0]:
+                best = (score, (max(bb[2] for bb, _ in left), min(bb[0] for bb, _ in right)))
+        if best:
+            break
+    return best[1] if best else None
+
+
 def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
                        paragraphs: list[tuple[str, int, int]]) -> dict:
     """Headings or paragraphs that hold text from both columns joined together.
 
-    Independent of the reader. Only lines in the paper's body font size are used, so figure
-    labels and tables cannot hide a page. A page is checked as two-column when at least 5 body
+    Independent of the reader. The columns are split at the page's real empty gap (see
+    page_gap), never at page width / 2. Tiny print is left out, so figure
+    labels cannot hide a page. A page is checked as two-column when at least 5 body
     lines fill the left column (from its left edge to its right edge) and 5 start at the right
-    column's left edge (a page set wholly in smaller print, such as a reference list, is checked
-    in its own size); every other page is listed as skipped, with the reason. Short pieces on one row
+    column's left edge (body size or up to 2.5 pt smaller, so a reference list in small print
+    is checked too); every other page is listed as skipped, with the reason. Short pieces on one row
     (table cells, author names, figure labels) are read across on purpose and are not column
     lines. On a checked page, each left body line and right body line on the
     same row are a pair; if a heading or paragraph holds the end of the left line followed straight
@@ -234,7 +274,6 @@ def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
     skipped: list[tuple[int, str]] = []
     ambiguous = 0
     for pno, page in enumerate(doc, 1):
-        mid = page.rect.width / 2
         w = page.rect.width
         sized = []
         for b in page.get_text("dict")["blocks"]:
@@ -245,10 +284,17 @@ def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
                     continue
                 sized.append((l["bbox"], t, max(spans, key=lambda s: len(s["text"].strip()))["size"]))
 
-        def column_lines(target: float):
-            lines = [(bb, t) for bb, t, sz in sized if abs(sz - target) <= 1.05]  # give or take 1 pt
-            left = [(bb, t) for bb, t in lines if bb[2] < mid - 2]
-            right = [(bb, t) for bb, t in lines if bb[0] > mid + 2]
+        gap = page_gap([(bb, sz) for bb, t, sz in sized], w, body)
+        if gap is None:
+            skipped.append((pno, "one column (no empty gap between columns)"))
+            continue
+        mid = (gap[0] + gap[1]) / 2           # the middle of the real gap, not of the page
+
+        def column_lines():
+            # text in the body size or a little smaller (a reference list), never tiny print
+            lines = [(bb, t) for bb, t, sz in sized if body - 2.5 <= sz <= body + 1.05]
+            left = [(bb, t) for bb, t in lines if bb[2] < mid]
+            right = [(bb, t) for bb, t in lines if bb[0] > mid]
             across = len(lines) - len(left) - len(right)
             # Column text runs across its column: from the left column's left edge to its right
             # edge, or from the right column's left edge, and at least a fifth of the page wide.
@@ -262,25 +308,13 @@ def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
             right = [(bb, t) for bb, t in right if bb[0] <= rx + 0.05 * w and bb[2] - bb[0] >= 0.2 * w]
             return lines, left, right, across
 
-        lines, left, right, across = column_lines(body)
-        if len(left) < 5 or len(right) < 5:
-            # a page set wholly in another size (a reference list in small print): use the size
-            # of that page's own wide lines, as the reader does
-            wide = Counter()
-            for bb, t, sz in sized:
-                if bb[2] - bb[0] >= 0.2 * w and sz >= 5:
-                    wide[round(sz * 2) / 2] += len(t)
-            own = wide.most_common(1)[0][0] if wide else body
-            if abs(own - body) > 1.05:
-                o_lines, o_left, o_right, o_across = column_lines(own)
-                if len(o_left) >= 5 and len(o_right) >= 5:
-                    lines, left, right, across = o_lines, o_left, o_right, o_across
+        lines, left, right, across = column_lines()
         if not sized:
             skipped.append((pno, "no text"))
             continue
         if len(left) < 5 or len(right) < 5:
             skipped.append((pno, f"one column (full column lines: {len(left)} left, {len(right)} right; "
-                                 f"{across} body-size lines across the middle)"))
+                                 f"{across} body-size lines across the gap)"))
             continue
         checked.append(pno)
         left.sort(key=lambda x: x[0][1])
@@ -290,19 +324,19 @@ def mixed_column_count(pdf_path: str, headings: list[tuple[str, int, int]],
             """End of the right-column line just above right[k] (the line it really follows)."""
             if k == 0 or right[k][0][1] - right[k - 1][0][1] > 2.5 * (right[k][0][3] - right[k][0][1]):
                 return ""
-            return compact(right[k - 1][1])[-12:]
+            return compact(right[k - 1][1])[-20:]
 
         for k, (lb, lt) in enumerate(left):
             # the line that really follows this one: the next left-column line just below it
             nxt = left[k + 1] if k + 1 < len(left) else None
-            follow = compact(nxt[1])[:12] if nxt and nxt[0][1] - lb[1] < 2.5 * (lb[3] - lb[1]) else ""
+            follow = compact(nxt[1])[:20] if nxt and nxt[0][1] - lb[1] < 2.5 * (lb[3] - lb[1]) else ""
             for j, (rb, rt) in enumerate(right):
                 overlap = min(lb[3], rb[3]) - max(lb[1], rb[1])
                 if overlap > 0.3 * min(lb[3] - lb[1], rb[3] - rb[1]):
-                    a, c = compact(lt)[-12:], compact(rt)[:12]
+                    a, c = compact(lt)[-20:], compact(rt)[:20]
                     if c == follow or a == before(j):
                         ambiguous += 1  # both columns go on with the same words: cannot tell
-                    elif len(a) >= 6 and len(c) >= 6:
+                    elif len(a) >= 8 and len(c) >= 8:
                         pairs.append((a, c, pno))
     doc.close()
     bad = []

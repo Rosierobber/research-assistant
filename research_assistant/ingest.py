@@ -25,6 +25,7 @@ class FileReport:
     chunks: int = 0
     sentences: int = 0
     scanned_pages: list[int] = field(default_factory=list)
+    layout_uncertain_pages: list[int] = field(default_factory=list)   # warned in the message too
 
     def line(self) -> str:
         extra = f" pages={self.pages} chunks={self.chunks} sentences={self.sentences}" if self.pages else ""
@@ -85,7 +86,9 @@ def ingest_file(store: Store, path: str | Path, settings: dict[str, Any] | None 
     result = read_pdf(p, settings)
     chunk_rows, sent_rows = sentence_rows(sha, result)
     pages = [dict(page=pg.page, kind=pg.kind, chars=pg.chars, columns=pg.columns,
-                  image_cover=pg.image_cover, error=pg.error) for pg in result.pages]
+                  image_cover=pg.image_cover, error=pg.error, reading_order=pg.reading_order,
+                  layout_uncertain=int(pg.layout_uncertain), layout_note=pg.layout_note)
+             for pg in result.pages]
     store.save_document(doc_id=sha, path=sp, size_bytes=p.stat().st_size, status=result.status,
                         message=result.message, page_count=result.page_count,
                         scanned_pages=result.scanned_pages, pages=pages, chunks=chunk_rows,
@@ -96,7 +99,8 @@ def ingest_file(store: Store, path: str | Path, settings: dict[str, Any] | None 
     changed = previous is not None and previous["doc_id"] != sha
     message = result.message + (" File changed since last read; read again." if changed else "")
     return FileReport(sp, result.status, message, doc_id=sha, pages=result.page_count,
-                      chunks=len(chunk_rows), sentences=len(sent_rows), scanned_pages=result.scanned_pages)
+                      chunks=len(chunk_rows), sentences=len(sent_rows), scanned_pages=result.scanned_pages,
+                      layout_uncertain_pages=result.layout_uncertain_pages)
 
 
 def iter_pdfs(paths: Iterable[str | Path]) -> list[Path]:

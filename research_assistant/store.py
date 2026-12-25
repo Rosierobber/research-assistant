@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS pages (
     columns     INTEGER NOT NULL,
     image_cover REAL NOT NULL,
     error       TEXT NOT NULL DEFAULT '',
+    reading_order TEXT NOT NULL DEFAULT 'native',   -- native (the PDF's own text order) / geometry
+    layout_uncertain INTEGER NOT NULL DEFAULT 0,    -- 1: check this page, its order may be wrong
+    layout_note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (doc_id, page)
 );
 
@@ -126,9 +129,20 @@ class Store:
 
     def _add_missing_columns(self) -> None:
         """Bring a database made by an older version up to date (adds columns, deletes nothing)."""
+        pages = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pages'").fetchone()
+        if pages:
+            pcols = {r[1] for r in self.conn.execute("PRAGMA table_info(pages)")}
+            if "reading_order" not in pcols:
+                self.conn.execute("ALTER TABLE pages ADD COLUMN reading_order TEXT NOT NULL DEFAULT 'native'")
+            if "layout_uncertain" not in pcols:
+                self.conn.execute("ALTER TABLE pages ADD COLUMN layout_uncertain INTEGER NOT NULL DEFAULT 0")
+            if "layout_note" not in pcols:
+                self.conn.execute("ALTER TABLE pages ADD COLUMN layout_note TEXT NOT NULL DEFAULT ''")
         exists = self.conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sentences'").fetchone()
         if not exists:
+            self.conn.commit()
             return
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sentences)")}
         if "match_text" not in cols:
@@ -158,6 +172,12 @@ class Store:
     def chunks(self, doc_id: str) -> list[sqlite3.Row]:
         return self.conn.execute(
             "SELECT * FROM chunks WHERE doc_id = ? ORDER BY chunk_index", (doc_id,)).fetchall()
+
+    def uncertain_pages(self, doc_id: str) -> list[sqlite3.Row]:
+        """Pages whose reading order may be wrong: check them before relying on their text."""
+        return self.conn.execute(
+            "SELECT page, reading_order, layout_note FROM pages WHERE doc_id = ? AND layout_uncertain = 1 "
+            "ORDER BY page", (doc_id,)).fetchall()
 
     def sentences(self, doc_id: str) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -193,9 +213,11 @@ class Store:
                 "VALUES (:doc_id, :seq, :page, :left_part, :right_part, :result, :rule, :uncertain)",
                 [dict(h, doc_id=doc_id) for h in hyphen_repairs])
             self.conn.executemany(
-                "INSERT INTO pages(doc_id, page, kind, chars, columns, image_cover, error) "
-                "VALUES (:doc_id, :page, :kind, :chars, :columns, :image_cover, :error)",
-                [dict(p, doc_id=doc_id) for p in pages])
+                "INSERT INTO pages(doc_id, page, kind, chars, columns, image_cover, error, reading_order, "
+                "layout_uncertain, layout_note) VALUES (:doc_id, :page, :kind, :chars, :columns, "
+                ":image_cover, :error, :reading_order, :layout_uncertain, :layout_note)",
+                [dict({"reading_order": "native", "layout_uncertain": 0, "layout_note": ""}, **p, doc_id=doc_id)
+                 for p in pages])
             self.conn.executemany(
                 "INSERT INTO chunks(chunk_id, doc_id, chunk_index, section, section_number, level, "
                 "page_start, page_end, text) VALUES (:chunk_id, :doc_id, :chunk_index, :section, "

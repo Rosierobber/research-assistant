@@ -41,6 +41,9 @@ def main(argv=None) -> int:
             r = read_pdf(pdf)
             paras = [p for c in r.chunks if c.section != "Front matter" for p in c.paragraphs]
             got = {p.text for p in paras}
+            for p in key.paragraphs:
+                if p.text not in got:      # every mistake is printed
+                    print(f"  paper {i}: paragraph not found whole: {p.text[:70]}")
             tot["paragraph_exact"][0] += sum(p.text in got for p in key.paragraphs)
             tot["paragraph_exact"][1] += len(key.paragraphs)
             heads = [h.text for h in r.headings]

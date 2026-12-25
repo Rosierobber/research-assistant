@@ -30,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
             reports = ingest_paths(store, paths, cfg.pdf, force=args.force)
         for r in reports:
             print(r.line())
+            if r.layout_uncertain_pages:
+                print(f"  WARNING: layout uncertain on page(s) {r.layout_uncertain_pages} of {r.path}; "
+                      "the reading order there may be wrong. Check those pages before using them.")
         counts = Counter(r.status for r in reports)
         print("Summary: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
         print(f"Database: {Path(cfg.database)}")

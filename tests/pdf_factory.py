@@ -74,7 +74,9 @@ def make_text(rng: random.Random, n_sentences: int) -> str:
 
 class Layout:
     def __init__(self, doc: pymupdf.Document, key: PaperKey, columns: int, header: str | None,
-                 footer_numbers: bool, stamp: str | None, para_gap: float):
+                 footer_numbers: bool, stamp: str | None, para_gap: float,
+                 margins: tuple[float, float] | None = None, gutter: float | None = None,
+                 left_share: float = 0.5):
         self.doc, self.key, self.columns = doc, key, columns
         self.header, self.footer_numbers, self.stamp = header, footer_numbers, stamp
         self.para_gap = para_gap
@@ -82,11 +84,15 @@ class Layout:
         self.col = 0
         self.y = TOP
         self.top = TOP
+        ml, mr = margins or (MARGIN_X, MARGIN_X)
+        g = GUTTER if gutter is None else gutter
         if columns == 2:
-            w = (PAGE_W - 2 * MARGIN_X - GUTTER) / 2
-            self.cols = [(MARGIN_X, MARGIN_X + w), (MARGIN_X + w + GUTTER, PAGE_W - MARGIN_X)]
+            # unequal margins, a narrow gutter or unequal columns move the gap off the page centre
+            text_w = PAGE_W - ml - mr - g
+            wl = text_w * left_share
+            self.cols = [(ml, ml + wl), (ml + wl + g, PAGE_W - mr)]
         else:
-            self.cols = [(MARGIN_X, PAGE_W - MARGIN_X)]
+            self.cols = [(ml, PAGE_W - mr)]
         self.new_page()
 
     def new_page(self) -> None:
@@ -241,7 +247,9 @@ class Layout:
             if not pending:
                 i += 1
             pending = None
-            avail = self.width - (indent if first else 0)
+            # lines are wrapped to the narrowest column, so a line still fits after it moves to
+            # another column or page (columns of unequal width)
+            avail = min(b - a for a, b in self.cols) - (indent if first else 0)
             if width_of(line + [word]) <= avail:
                 line.append(word)
                 continue
@@ -289,12 +297,13 @@ def make_paper(path: str | Path, *, seed: int = 1, columns: int = 2, sections: i
                para_gap: float = 0.0, subsections: bool = True,
                unnumbered: list[str] | None = None, heading_style: str = "bold",
                sub_style: str | None = None, abstract_style: str = "heading",
-               appendix_title: str | None = None) -> PaperKey:
+               appendix_title: str | None = None, margins: tuple[float, float] | None = None,
+               gutter: float | None = None, left_share: float = 0.5) -> PaperKey:
     rng = random.Random(seed)
     title = "A Synthetic Study of Reading Order in Test Documents"
     key = PaperKey(title=title, header=header or "")
     doc = pymupdf.open()
-    lay = Layout(doc, key, columns, header, footer_numbers, stamp, para_gap)
+    lay = Layout(doc, key, columns, header, footer_numbers, stamp, para_gap, margins, gutter, left_share)
     lay.title(title)
     if abstract_style == "runin":
         # LNCS style: "Abstract." in bold at the start of the paragraph (like U-Net)

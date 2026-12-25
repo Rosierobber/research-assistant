@@ -342,6 +342,106 @@ Every remaining mistake:
 Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
 order 2512/2512, sentence pages 10450/10450.
 
+### Review round 5 (Rabia, on dde500f: unseen papers still scramble; change the approach)
+
+Root cause confirmed: `_join_pieces` blocked a join only across page width / 2. Grad-CAM's gap is at
+x 282-297 on a 595 pt page (page middle 297.6), so left and right lines were joined before columns
+were looked at. The approach is now (`research_assistant/pdf_reader.py`, reading order section):
+
+1. **The PDF's own text order is the main reading order** (PyMuPDF `get_text("dict")`, which keeps
+   the order the page draws its text). Pieces of one visual line that follow each other in that order
+   are joined, never across the gap. Geometry checks it: steps from one column to the other on the
+   same row, or back up the same column, counted on running column text only (table rows are read
+   across on purpose). With 3 or more such steps (or over a quarter of steps going back up), the
+   order is called wrong and the layout order is used instead.
+2. **The real gap, never page width / 2** (`find_gutter`): over the middle half of the page, the
+   stretch of x covered by the fewest text lines, at least 3 pt wide, with column text (no tiny
+   print) on both sides, more lines beside it than across it, and text on each side starting at one
+   or two common left edges (a table's cells do not). Found per page, then again per band (bands are
+   cut at full-width body lines); a small band keeps the page's gap only if its text starts at the
+   page's own column edges. A page with too little text (the end of a last column) keeps the paper's
+   usual gap if nothing crosses it. The paper's clear pages decide its layout.
+3. **Never joined across the gap**, at any step: the native joining, `_rows()` and `_join_pieces`
+   all take the gap; `mid` is gone.
+4. **Faster R-CNN pp.12-13** now read the conclusion, then the references (the references are 8 pt,
+   so they did not count as column text before).
+5. **Column check** (`eval/score.py`): finds the gap itself with its own code (`page_gap`), never page
+   width / 2, and counts text in the body size or up to 2.5 pt smaller, so small-print reference
+   columns are checked. CLIP: 41 of 41 two-column pages checked (p.1 was "35 left, 0 right": its gap is
+   at 291-307 on a 612 pt page). CLIP p.22 and p.24 have full-width tables at body size; the old
+   reader cut them into a left and a right half. Now the table rows stay whole rows. The anchors are now
+   20 characters per side (12 before), so repeated words in a sentence cannot look like a join.
+6. **Safety net**: each page stores `reading_order` (native / geometry), `layout_uncertain` and
+   `layout_note` in the database (`pages` table; older databases get the columns added, nothing
+   deleted). A page is marked when the native order looked wrong and the layout order was used, or
+   when the final order and the layout order agree on under 70% of body lines. Reading a PDF then
+   warns: the report message says "Layout uncertain on page(s) [...]" and the command line prints a
+   WARNING line. `Store.uncertain_pages(doc_id)` lists them. On the 16 papers no page is marked.
+
+Also in this round:
+- Headings: a numbered heading at the top of a column (where space above cannot be seen) counts when
+  it has the look of the paper's other headings of that level (Grad-CAM 3.2, 8.2); appendix sections
+  numbered by hand from 1 again ("B" then "1.", "2.1.") are read as B.1, B.2.1, only straight after
+  the lettered heading (so BERT's "2. Question:" after "C.1" stays text).
+- Answer key: the appendix package's printed "Appendix" page title; author and affiliation blocks
+  (`\institute`, `\icmlauthor`, `\thanks`, nested braces) are not body paragraphs (they print in the
+  title area or as a footnote). U-Net's key lost its affiliation paragraph (28 to 27).
+- Synthetic generator: lines are wrapped to the narrowest column, so unequal columns can be made.
+
+Tests (`tests/test_review5_fixes.py`): off-centre gap (Grad-CAM-like), narrow gap (6 pt), unequal
+margins, unequal columns, gap found where it is, never joined across the gap (rows drawn left-right),
+native order used when sound, page drawn bottom-up (falls back and is flagged), and the flag stored
+in the database and warned. The dde500f reader reads the unequal-columns paper as one column.
+
+The new check on the dde500f reader: Grad-CAM 355 mixed (headings 10/43, order 92/107), Faster R-CNN
+6, CLIP 4. With this commit: 0 on all 16.
+
+### arXiv run 6 (build machine, this commit, 16 papers)
+`python -m pytest -q` with the papers: `137 passed, 1 skipped` (Adam: no LaTeX key). No pass mark
+changed. Nothing is hard-coded.
+
+| Paper | Headings found | Headings correct | Paragraphs | Order | Hyphens | Uncertain | Pages | Mixed | 2-col pages read / checked | Skipped by the check | Layout uncertain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ResNet 1512.03385 | 16/16 | 16/16 | 81/81 | 80/80 | 158/158 | 1 | 452/452 | 0 | 12 / 12 | none | none |
+| BERT 1810.04805 | 31/31 | 31/31 | 101/101 | 100/100 | 277/277 | 9 | 414/414 | 0 | 16 / 16 | none | none |
+| Transformer 1706.03762 | 26/26 | 26/26 | 62/62 | 61/61 | 12/13 | 2 | 291/291 | 0 | 0 / 0 | 15 (one column) | none |
+| Adam 1412.6980 | n/a | n/a | n/a | n/a | n/a | 2 | 232/232 | 0 | 0 / 0 | 15 (one column) | none |
+| VGG 1409.1556 | 24/24 | 24/24 | 76/76 | 75/75 | 45/46 | 1 | 273/273 | 0 | 0 / 0 | 14 (one column) | none |
+| U-Net 1505.04597 | 9/9 | 9/9 | 27/27 | 26/26 | 30/30 | 1 | 135/135 | 0 | 0 / 0 | 8 (one column) | none |
+| XGBoost 1603.02754 | 33/33 | 33/33 | 88/88 | 87/87 | 136/138 | 4 | 426/426 | 0 | 12 / 12 | p.13 (references in the left column only) | none |
+| ViT 2010.11929 | 34/34 | 34/34 | 70/70 | 69/69 | 61/61 | 1 | 420/420 | 0 | 0 / 0 | 22 (one column) | none |
+| RoBERTa 1907.11692 | 28/28 | 28/28 | 75/75 | 74/74 | 190/190 | 10 | 333/333 | 0 | 12 / 12 | p.13 (a table page) | none |
+| DenseNet 1608.06993 | 13/13 | 13/13 | 58/58 | 57/57 | 147/148 | 4 | 304/304 | 0 | 9 / 9 | none | none |
+| CLIMB 2505.17451 | 23/23 | 23/23 | 60/60 | 59/59 | 23/23 | 1 | 401/401 | 0 | 0 / 0 | 21 (one column) | none |
+| Mask R-CNN 1703.06870 | 17/17 | 17/17 | 83/83 | 82/82 | 178/178 | 3 | 398/398 | 0 | 11 / 11 | p.12 (references in the left column only) | none |
+| LoRA 2106.09685 | 39/39 | 39/39 | 93/93 | 92/92 | 66/66 | 4 | 509/509 | 0 | 0 / 0 | 26 (one column) | none |
+| Grad-CAM 1610.02391 | 43/43 | 43/43 | 110/110 | 109/109 | 174/174 | 4 | 483/483 | 0 | 19 / 18 | p.15 (a figure page, 4 full left lines), p.17-19 (figure pages), p.23 (references in the left column only) | none |
+| Faster R-CNN 1506.01497 | 16/16 | 16/16 | 70/70 | 69/69 | 116/117 | 5 | 420/420 | 0 | 14 / 14 | none | none |
+| CLIP 2103.00020 | 43/43 | 43/43 | 164/164 | 163/163 | 423/426 | 16 | 1157/1157 | 0 | 41 / 41 | p.36, 39-43, 48 (no second column: text in the left column only, or full-width appendix tables) | none |
+
+All 13 earlier papers are at least as good as on dde500f (headings, paragraphs, order, pages all
+100%; hyphens the same or more cases checked). Two numbers moved for reasons outside the reader:
+U-Net paragraphs 28 to 27 (the key no longer counts the affiliation block), RoBERTa two-column pages
+13 to 12 (p.13 is a table page, now read as one column; the check agrees).
+
+Every remaining mistake:
+- Hyphens: the same 5 as before, all marked uncertain (Transformer Berkeley-Parser, VGG preprocessing,
+  XGBoost defacto and prefecthing, DenseNet relearn), plus on the new papers: Faster R-CNN p.8
+  predefined (source: pre-defined, marked uncertain), CLIP p.37 predefined (source: pre-defined,
+  marked uncertain), CLIP p.45 under-estimating (source: underestimating, marked uncertain), and
+  **CLIP p.5 hyperparameters (source: hyper-parameters), not marked uncertain**: the PDF also uses
+  the joined form, so the document's own count chose it.
+- Figure or table text inside a sentence that continues on the next page, the same as before:
+  Transformer p.4 "...a weighted sum Scaled Dot-Product Attention Multi-Head Attention" and LoRA p.21
+  "...evolve natu-Hyperparameters Fine-Tune..." (the PDF draws the figure or table before the column
+  text on the new page).
+- Fixed by the native order: Adam p.9 Algorithm 2 now reads "With βt 1 we denote β1 to the power t.
+  Here, (α/(1 −βt 1)) is...".
+- 2 Mask R-CNN column pairs are ambiguous (captions that start alike, p.10; checked by hand earlier).
+
+Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
+order 2512/2512, sentence pages 10450/10450.
+
 ### Broken / not done
 - Nothing known beyond the mistakes listed under arXiv run 5.
 

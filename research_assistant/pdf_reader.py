@@ -125,6 +125,9 @@ class PageInfo:
     columns: int = 1
     image_cover: float = 0.0
     error: str = ""
+    reading_order: str = "native"   # "native" (the PDF's own text order) or "geometry" (fallback)
+    layout_uncertain: bool = False  # the final order and the page layout disagree: check this page
+    layout_note: str = ""
 
 
 @dataclass
@@ -152,6 +155,10 @@ class PdfResult:
     @property
     def readable(self) -> bool:
         return self.status in READABLE
+
+    @property
+    def layout_uncertain_pages(self) -> list[int]:
+        return [p.page for p in self.pages if p.layout_uncertain]
 
     @property
     def scanned_pages(self) -> list[int]:
@@ -274,13 +281,20 @@ def _read(p: Path, cfg: dict[str, Any], result: PdfResult) -> PdfResult:
     text_pages = [pg for pg in result.pages if pg.kind == "text"]
     # The paper's other pages are evidence too: a page whose own body text is thin follows
     # the layout of the paper's clear pages.
-    layout = document_layout([page_column_evidence(by_page.get(pg.page, []), page_dims[pg.page][0],
-                                                   body_size) for pg in text_pages])
+    finds = {pg.page: page_gutter(by_page.get(pg.page, []), page_dims[pg.page][0], body_size)
+             for pg in text_pages}
+    layout = document_layout(list(finds.values()))
     for pg in text_pages:
         page_lines = by_page.get(pg.page, [])
         width = page_dims[pg.page][0]
-        cols, page_ordered = _order_page(page_lines, width, cfg, body_size, layout)
+        # the paper's usual gap: the middle one of its clear pages of the same width
+        same = sorted(f.gutter for p, f in finds.items() if f.strong and abs(page_dims[p][0] - width) < 1)
+        paper_gutter = same[len(same) // 2] if same else None
+        cols, page_ordered, check = _order_page(page_lines, width, cfg, body_size, layout, paper_gutter)
         pg.columns = cols
+        pg.reading_order = check.source
+        pg.layout_uncertain = check.uncertain
+        pg.layout_note = check.note
         ordered.extend(page_ordered)
 
     vocab = _vocabulary(ordered)
@@ -296,6 +310,9 @@ def _read(p: Path, cfg: dict[str, Any], result: PdfResult) -> PdfResult:
     if kinds["error"]:
         bad = [pg.page for pg in result.pages if pg.kind == "error"]
         result.message += f" Page(s) {bad} could not be read."
+    if result.layout_uncertain_pages:
+        result.message += (f" Layout uncertain on page(s) {result.layout_uncertain_pages}: the reading order "
+                           "may be wrong there, check these pages before relying on them.")
     return result
 
 
@@ -448,6 +465,17 @@ def _body_size(lines: list[Line]) -> float:
 
 
 # ----------------------------------------------------------------- reading order
+#
+# The PDF's own text order (the order in which the page draws its text, as PyMuPDF gives it with
+# get_text("dict", sort=False)) is the main reading order: LaTeX and most word processors draw a
+# page column by column. Geometry checks that order and takes over only when it is clearly wrong
+# (text drawn row by row across the columns, or in no order at all). Columns are split at the
+# page's real empty vertical gap, the gutter, found from the text lines on each page and in each
+# band of the page. Page width / 2 is never used, and no two pieces are ever joined across the
+# gutter.
+
+Gutter = tuple[float, float]
+
 
 def _merge_row(row: list[Line]) -> Line:
     """Pieces of one visual line (justified text can come out word by word)."""
@@ -472,6 +500,15 @@ def _same_row(a: Line, b: Line) -> bool:
     return overlap / height > 0.5
 
 
+def _across_gutter(a: Line, b: Line, gutter: Gutter | None) -> bool:
+    """True when the space between a and b holds the gutter: they belong to different columns."""
+    if gutter is None:
+        return False
+    centre = (gutter[0] + gutter[1]) / 2
+    lo, hi = (a, b) if a.x0 <= b.x0 else (b, a)
+    return lo.x1 < centre < hi.x0
+
+
 def _row_groups(lines: list[Line]) -> list[list[Line]]:
     lines = sorted(lines, key=lambda l: (l.y0, l.x0))
     groups: list[list[Line]] = []
@@ -483,17 +520,15 @@ def _row_groups(lines: list[Line]) -> list[list[Line]]:
     return groups
 
 
-def _join_pieces(row: list[Line], mid: float | None) -> list[Line]:
-    """Join side-by-side pieces of one visual line. Pieces that only touch a tall
-    neighbour (such as a big title) are kept apart. With `mid`, never join
-    across the page middle, which may be a column gutter."""
+def _join_pieces(row: list[Line], gutter: Gutter | None) -> list[Line]:
+    """Join side-by-side pieces of one visual line, never across the gutter."""
     pieces = sorted(row, key=lambda l: l.x0)
     out: list[list[Line]] = []
     for piece in pieces:
         for line_group in out:
             last = line_group[-1]
             if (_same_row(last, piece) and piece.x0 >= last.x1 - 1
-                    and not (mid is not None and last.x1 < mid < piece.x0)):
+                    and not _across_gutter(last, piece, gutter)):
                 line_group.append(piece)
                 break
         else:
@@ -501,165 +536,401 @@ def _join_pieces(row: list[Line], mid: float | None) -> list[Line]:
     return sorted((_merge_row(g) for g in out), key=lambda l: (l.y0, l.x0))
 
 
-def _premerge(lines: list[Line], mid: float) -> list[Line]:
+def _rows(lines: list[Line], gutter: Gutter | None = None) -> list[Line]:
+    """Sort top to bottom and join pieces that sit on the same row (left to right), never
+    across the gutter."""
     out: list[Line] = []
     for row in _row_groups(lines):
-        out.extend(_join_pieces(row, mid))
+        out.extend(_join_pieces(row, gutter))
     return out
 
 
-def _rows(lines: list[Line]) -> list[Line]:
-    """Sort top to bottom and join pieces that sit on the same row (left to right)."""
-    out: list[Line] = []
-    for row in _row_groups(lines):
-        out.extend(_join_pieces(row, None))
-    return out
+def _text_lines(lines: list[Line], body_size: float) -> list[Line]:
+    """Lines that can show where the columns are: no tiny figure labels."""
+    return [l for l in lines if l.size >= body_size - 2.5 and l.x1 - l.x0 > 0.5]
+
+
+def _is_body(ln: Line, body_size: float, width: float) -> bool:
+    return abs(ln.size - body_size) <= 1.5 and ln.x1 - ln.x0 >= 0.15 * width
 
 
 @dataclass
-class ColumnEvidence:
-    """What a page's body text says about its columns. Only "column-like" lines count: lines
-    in the page's body text size that are at least a fifth of the page wide. Figure labels
-    (tiny print) and table cells (short pieces) are left out, so they cannot hide columns."""
-    n_left: int
-    n_right: int
-    n_full: int
-    half_share: float    # share of evidence characters in half-width lines
-    edges_ok: bool       # half-width lines share a common edge, as real columns do
+class GutterFind:
+    gutter: Gutter | None
+    left: int = 0      # text lines wholly left of the gutter
+    right: int = 0     # text lines wholly right of it
+    across: int = 0    # lines across it (full-width lines)
+    full_lines: int = 0  # with no gutter: text lines over half the page wide
 
     @property
-    def strong_two(self) -> bool:
-        return (self.n_left >= 5 and self.n_right >= 5 and self.half_share >= 0.5
-                and self.edges_ok)
-
-    @property
-    def strong_one(self) -> bool:
-        return self.n_full >= 5 and self.half_share < 0.2
+    def strong(self) -> bool:
+        return self.gutter is not None and self.left >= 5 and self.right >= 5
 
 
-def _classify_cols(lines: list[Line], width: float) -> None:
-    mid, tol = width / 2, 0.02 * width
-    for ln in lines:
-        if ln.x1 <= mid + tol and ln.x0 < mid - tol:
-            ln.col = "left"
-        elif ln.x0 >= mid - tol and ln.x1 > mid + tol:
-            ln.col = "right"
-        else:
-            ln.col = "full"
+def _common_left_edge(lines: list[Line], width: float) -> bool:
+    """Column text starts at one left edge (give or take a paragraph indent), or two when part of
+    it is an indented list; the cells of a table, or the parts of a figure, start all over the
+    place."""
+    if not lines:
+        return True
+    tol = max(15.0, 0.03 * width)
+    rest = list(lines)
+    for _ in range(2):        # the usual left edge, and one more (an indented list or quote)
+        if not rest:
+            break
+        edge = Counter(round(l.x0 / 3) for l in rest).most_common(1)[0][0] * 3
+        rest = [l for l in rest if abs(l.x0 - edge) > tol]
+    return len(rest) <= 0.3 * len(lines)
 
 
-def _edge_share(values: list[float]) -> float:
-    if not values:
-        return 0.0
-    bins = Counter(round(v / 3) for v in values)
-    best = max(bins, key=lambda b: bins[b] + bins.get(b - 1, 0) + bins.get(b + 1, 0))
-    return (bins[best] + bins.get(best - 1, 0) + bins.get(best + 1, 0)) / len(values)
+def find_gutter(lines: list[Line], width: float, body_size: float, min_side: int = 3) -> GutterFind:
+    """The page's empty vertical gap between two columns, from the text lines.
+
+    Over the middle half of the page, count how many lines cover each x position. A gutter is a
+    stretch where the count is lowest (only full-width lines cross it), at least 3 pt wide, with
+    at least `min_side` text lines (not tiny print, at least 15% of the page wide) wholly on each
+    side and more lines beside it, on each side, than across it. Gutters off the page centre,
+    narrow gutters and unequal margins are all found the same way."""
+    text = _text_lines(lines, body_size)
+    lo, hi = int(0.25 * width), int(math.ceil(0.75 * width))
+    if len(text) < 2 * min_side or hi <= lo:
+        return GutterFind(None)
+    diff = [0] * (hi - lo + 2)
+    for l in text:
+        a, b = max(lo, math.ceil(l.x0)), min(hi, math.floor(l.x1))
+        if a <= b:
+            diff[a - lo] += 1
+            diff[b - lo + 1] -= 1
+    cover, run = [], 0
+    for d in diff[:-1]:
+        run += d
+        cover.append(run)
+    best: tuple[tuple, GutterFind] | None = None
+    for level in sorted(set(cover))[:3]:            # the emptiest stretches first
+        start = None
+        for i, c in enumerate(cover + [level + 1]):
+            if c <= level and start is None:
+                start = i
+            elif c > level and start is not None:
+                g0, g1 = start + lo - 0.5, i - 1 + lo + 0.5
+                start = None
+                if g1 - g0 < 3:
+                    continue
+                left = [l for l in text if l.x1 <= g0 + 0.5]
+                right = [l for l in text if l.x0 >= g1 - 0.5]
+                across = len(text) - len(left) - len(right)
+                lw = [l for l in left if l.x1 - l.x0 >= 0.15 * width]   # column text, not labels
+                rw = [l for l in right if l.x1 - l.x0 >= 0.15 * width]
+                lb, rb = len(lw), len(rw)
+                if lb < min_side or rb < min_side or across > min(len(left), len(right)):
+                    continue
+                if not (_common_left_edge(lw, width) and _common_left_edge(rw, width)):
+                    continue  # a table's cells, not two columns of text
+                score = (min(lb, rb), -across, g1 - g0)
+                if best is None or score > best[0]:
+                    # tighten to the real edges of the column text
+                    g0 = max([l.x1 for l in left] + [g0 - 0.5])
+                    g1 = min([l.x0 for l in right] + [g1 + 0.5])
+                    best = (score, GutterFind((g0, g1), lb, rb, across))
+        if best is not None:
+            break
+    return best[1] if best else GutterFind(None)
 
 
-def _evidence_lines(lines: list[Line], width: float, body_size: float) -> list[Line]:
-    """Body-size lines at least a fifth of the page wide. If a page has no body-size text at
-    all (a reference list in small print), the most common size of its wide lines stands in."""
-    wide = [l for l in lines if l.x1 - l.x0 >= 0.2 * width and l.size >= 5]
-    ev = [l for l in wide if abs(l.size - body_size) <= 1.0]
-    if not ev and wide:
-        sizes = Counter()
-        for l in wide:
-            sizes[l.size] += len(l.text)
-        own = sizes.most_common(1)[0][0]
-        ev = [l for l in wide if abs(l.size - own) <= 1.0]
-    return ev
+def page_gutter(lines: list[Line], width: float, body_size: float) -> GutterFind:
+    """Gutter evidence for one page (for the paper-wide layout)."""
+    found = find_gutter(lines, width, body_size, min_side=3)
+    if found.gutter is None:
+        # how much running text crosses the page: lines over half the page wide
+        found.full_lines = sum(1 for l in _text_lines(lines, body_size) if l.x1 - l.x0 >= 0.55 * width)
+    return found
 
 
-def _column_evidence(ev: list[Line]) -> ColumnEvidence:
-    total = sum(len(l.text) for l in ev) or 1
-    left = [l for l in ev if l.col == "left"]
-    right = [l for l in ev if l.col == "right"]
-    half = sum(len(l.text) for l in left + right) / total
-    # Real columns have common edges (the right column's left edge, the left column's right
-    # edge when justified). A one-column line split in the middle has neither.
-    edges_ok = not (len(right) >= 4 and _edge_share([l.x0 for l in right]) < 0.4
-                    and _edge_share([l.x1 for l in left]) < 0.4)
-    return ColumnEvidence(len(left), len(right), len(ev) - len(left) - len(right), half, edges_ok)
-
-
-def page_column_evidence(lines: list[Line], width: float, body_size: float) -> ColumnEvidence:
-    lines = _premerge(lines, width / 2)
-    _classify_cols(lines, width)
-    return _column_evidence(_evidence_lines(lines, width, body_size))
-
-
-def document_layout(evidence: list[ColumnEvidence]) -> str | None:
-    """The paper's usual layout from its clear pages: "two", "one" or None (no clear pages,
-    or as many of each)."""
-    two = sum(1 for e in evidence if e.strong_two)
-    one = sum(1 for e in evidence if e.strong_one)
+def document_layout(finds: list[GutterFind]) -> str | None:
+    """The paper's usual layout from its clear pages: "two", "one" or None. A clear one-column
+    page has running text across the page; a page with little text decides nothing."""
+    two = sum(1 for f in finds if f.strong)
+    one = sum(1 for f in finds if f.gutter is None and f.full_lines >= 5)
     return "two" if two > one else "one" if one > two else None
 
 
-def _page_two_columns(e: ColumnEvidence, layout: str | None, min_share: float) -> bool:
-    if e.strong_two:
-        return True
-    if e.n_left == 0 or e.n_right == 0 or e.half_share < min_share or not e.edges_ok:
+@dataclass
+class Band:
+    lines: list[Line]
+    gutter: Gutter | None
+    cut: Line | None = None      # the full-width line that ends this band, if any
+
+
+def _bands(lines: list[Line], width: float, body_size: float, layout: str | None,
+           paper_gutter: Gutter | None = None) -> list[Band]:
+    """Cut the page into horizontal bands at full-width lines, and find each band's gutter."""
+    # in a two-column paper even a last page with one line at the top of the right column has
+    # two columns; in a one-column paper a page needs clear evidence
+    min_side = 1 if layout == "two" else 5 if layout == "one" else 3
+    found = find_gutter(lines, width, body_size, min_side=min_side)
+    if found.gutter is None and layout == "two" and paper_gutter is not None:
+        # a page with too little text to show its own gap (the end of the last column) keeps
+        # the paper's usual gap, as long as no text crosses it
+        centre = (paper_gutter[0] + paper_gutter[1]) / 2
+        if lines and not any(l.x0 < centre < l.x1 for l in _text_lines(lines, body_size)):
+            found = GutterFind(paper_gutter)
+    if found.gutter is None:
+        return [Band(sorted(lines, key=lambda l: (l.y0, l.x0)), None)]
+    g = found.gutter
+    centre = (g[0] + g[1]) / 2
+    side = [l for l in lines if not (l.x0 < centre < l.x1)]
+    body_side = [l for l in side if _is_body(l, body_size, width)]
+
+    def beside_column_text(f: Line) -> bool:
+        return any(min(f.y1, c.y1) - max(f.y0, c.y0) > 0.3 * min(f.y1 - f.y0, c.y1 - c.y0)
+                   for c in body_side)
+
+    # cut at body-size lines across the gutter, and at other lines across it with no column text
+    # beside them (a full-width figure's labels, a centred title)
+    page_edges = _column_edges(lines, g, width)
+    cuts = sorted([l for l in lines if l.x0 < centre < l.x1
+                   and (_is_body(l, body_size, width) or not beside_column_text(l))], key=lambda l: l.y0)
+    cut_ids = {id(c) for c in cuts}
+    marks = [(c.y0 + c.y1) / 2 for c in cuts]
+    groups: list[list[Line]] = [[] for _ in range(len(cuts) + 1)]
+    for ln in lines:
+        if id(ln) not in cut_ids:
+            groups[bisect.bisect_right(marks, (ln.y0 + ln.y1) / 2)].append(ln)
+    bands: list[Band] = []
+    for k, group in enumerate(groups):
+        gutter: Gutter | None = None
+        if group:
+            own = find_gutter(group, width, body_size, min_side=2)
+            if own.gutter is not None and (min(own.left, own.right) >= 8
+                                           or _same_columns(group, own.gutter, page_edges, width)):
+                gutter = own.gutter            # this band's own gap
+            elif _fits_page_gap(group, g, width, body_size) and _same_columns(group, g, page_edges, width):
+                gutter = g                     # a band with little text that fits the page's columns
+        bands.append(Band(group, gutter, cuts[k] if k < len(cuts) else None))
+    return bands
+
+
+def _column_edges(lines: list[Line], g: Gutter, width: float) -> tuple[float | None, float | None]:
+    """Where the left and the right column text start (the most common left edge on each side)."""
+    centre = (g[0] + g[1]) / 2
+    out = []
+    for side in ([l for l in lines if l.x1 < centre], [l for l in lines if l.x0 > centre]):
+        wide = [l for l in side if l.x1 - l.x0 >= 0.15 * width]
+        if not wide:
+            out.append(None)
+            continue
+        c = Counter(round(l.x0 / 3) for l in wide)
+        out.append(c.most_common(1)[0][0] * 3)
+    return out[0], out[1]
+
+
+def _same_columns(group: list[Line], gutter: Gutter, edges: tuple, width: float) -> bool:
+    """A small band's gap counts only when its text starts at the page's own column edges: a
+    table whose cells leave a gap open is not two columns."""
+    mine = _column_edges(group, gutter, width)
+    tol = max(15.0, 0.03 * width)
+    return all(a is None or b is None or abs(a - b) <= tol for a, b in zip(mine, edges))
+
+
+def _fits_page_gap(group: list[Line], g: Gutter, width: float, body_size: float) -> bool:
+    """A band too small to find its own gap still follows the page's columns when nothing in it
+    crosses the gap and its text on each side starts at that column's left edge (a table whose
+    cells happen to leave the same gap open does not)."""
+    centre = (g[0] + g[1]) / 2
+    text = _text_lines(group, body_size)
+    if any(l.x0 < centre < l.x1 for l in text):
         return False
-    if layout == "one":            # the rest of the paper is one column: ask for more
-        return e.n_left >= 3 and e.n_right >= 3
-    return True
+    left = [l for l in text if l.x1 < centre and l.x1 - l.x0 >= 0.15 * width]
+    right = [l for l in text if l.x0 > centre and l.x1 - l.x0 >= 0.15 * width]
+    near_gap = all(l.x0 - g[1] <= max(15.0, 0.03 * width) for l in right)
+    return bool(left or right) and near_gap and _common_left_edge(left, width)
+
+
+def _label_columns(bands: list[Band]) -> None:
+    for band in bands:
+        if band.cut is not None:
+            band.cut.col = "full"
+        if band.gutter is None:
+            for ln in band.lines:
+                ln.col = "full"
+            continue
+        centre = (band.gutter[0] + band.gutter[1]) / 2
+        for ln in band.lines:
+            ln.col = "left" if ln.x1 < centre else "right" if ln.x0 > centre else "full"
+
+
+def _band_of(bands: list[Band]) -> dict[int, Band]:
+    out = {}
+    for band in bands:
+        for ln in band.lines:
+            out[id(ln)] = band
+        if band.cut is not None:
+            out[id(band.cut)] = band
+    return out
+
+
+def _native_rows(lines: list[Line], bands: list[Band]) -> list[Line]:
+    """The PDF's own order, with neighbouring pieces of one visual line joined (never across
+    the gutter)."""
+    where = _band_of(bands)
+    out: list[Line] = []
+    group: list[Line] = []
+    for ln in lines:                        # lines arrive in the order the page draws them
+        if group:
+            last = group[-1]
+            band = where.get(id(last))
+            gutter = band.gutter if band is not None else None
+            if (_same_row(last, ln) and ln.col == last.col
+                    and (ln.x0 >= max(g.x1 for g in group) - 1 or ln.x1 <= min(g.x0 for g in group) + 1)
+                    and not any(_across_gutter(g, ln, gutter) for g in group)):
+                group.append(ln)
+                continue
+            out.append(_merge_row(group))
+        group = [ln]
+    if group:
+        out.append(_merge_row(group))
+    return out
+
+
+def _geometric_order(bands: list[Band], body_size: float, width: float) -> list[Line]:
+    """Layout order: band by band; in a band with column text, the left column then the right;
+    a band with no body text (a figure, a table in tiny print) row by row."""
+    ordered: list[Line] = []
+    for band in bands:
+        has_body = any(_is_body(l, body_size, width) or abs(l.size - body_size) <= 1.5
+                       for l in band.lines if l.col != "full")
+        if band.gutter is not None and has_body:
+            for ln in band.lines:            # a stray piece across the middle beside column text
+                if ln.col == "full":
+                    ln.col = "left" if (ln.x0 + ln.x1) / 2 < sum(band.gutter) / 2 else "right"
+            ordered.extend(_rows([l for l in band.lines if l.col == "left"], band.gutter))
+            ordered.extend(_rows([l for l in band.lines if l.col == "right"], band.gutter))
+        else:
+            ordered.extend(_rows(band.lines, band.gutter))
+        if band.cut is not None:
+            ordered.append(band.cut)
+    return ordered
+
+
+def _lis_share(seq: list[int]) -> float:
+    """Share of the items in their longest increasing run (1.0 = same order)."""
+    if not seq:
+        return 1.0
+    tails: list[int] = []
+    for v in seq:
+        k = bisect.bisect_left(tails, v)
+        if k == len(tails):
+            tails.append(v)
+        else:
+            tails[k] = v
+    return len(tails) / len(seq)
+
+
+@dataclass
+class OrderCheck:
+    source: str = "native"       # "native" (the PDF's own order) or "geometry"
+    row_mixes: int = 0           # native order steps from one column to the other on the same row
+    back_steps: int = 0          # native order steps clearly up the same column
+    agreement: float = 1.0       # how far the final order agrees with the layout order (body text)
+    uncertain: bool = False
+    note: str = ""
+
+
+def _column_text(bands: list[Band], body_size: float, width: float):
+    """A test for lines of running column text: body size, starting at their column's usual left
+    edge and filling most of the column (table cells and figure text do not)."""
+    info = {}
+    for band in bands:
+        if band.gutter is None:
+            body = [l for l in band.lines if _is_body(l, body_size, width)]
+            if body:
+                edge = Counter(round(l.x0 / 3) for l in body).most_common(1)[0][0] * 3
+                span = max(l.x1 for l in body) - edge
+                for ln in band.lines:
+                    info[(round(ln.x0, 1), round(ln.y0, 1))] = ("one", edge, span)
+            continue
+        g0, g1 = band.gutter
+        centre = (g0 + g1) / 2
+        le, re_ = _column_edges(band.lines, band.gutter, width)
+        right_end = max((l.x1 for l in band.lines if l.x0 > centre), default=width)
+        for ln in band.lines:
+            info[(round(ln.x0, 1), round(ln.y0, 1))] = (le, re_, g0, g1, right_end, centre)
+    tol = max(15.0, 0.03 * width)
+
+    def test(ln: Line) -> bool:
+        if not _is_body(ln, body_size, width):
+            return False
+        got = info.get((round(ln.x0, 1), round(ln.y0, 1)))
+        if got is None:
+            return False
+        if got[0] == "one":                  # one-column band: a line of the running text
+            _, edge, span = got
+            return ln.col == "full" and abs(ln.x0 - edge) <= tol and ln.x1 - ln.x0 >= 0.6 * span
+        if ln.col not in ("left", "right"):
+            return False
+        le, re_, g0, g1, right_end, centre = got
+        if ln.col == "left":
+            return le is not None and abs(ln.x0 - le) <= tol and ln.x1 - ln.x0 >= 0.6 * (g0 - le)
+        return re_ is not None and abs(ln.x0 - re_) <= tol and ln.x1 - ln.x0 >= 0.6 * (right_end - re_)
+    return test
+
+
+def _native_problems(order: list[Line], is_column_text) -> tuple[int, int, int]:
+    """Signs that the PDF's own order is wrong, from geometry: a step between the columns on
+    the same row (rows read across), or a step clearly back up the same column. Only running
+    column text counts: the rows of a table are read across on purpose."""
+    body = [l for l in order if is_column_text(l)]
+    mixes = back = 0
+    for a, b in zip(body, body[1:]):
+        if {a.col, b.col} == {"left", "right"} and _same_row(a, b):
+            mixes += 1
+        elif a.col == b.col and b.y0 < a.y0 - 0.5 * max(a.y1 - a.y0, 1):
+            back += 1          # the next line of running text sits above this one
+    return mixes, back, max(len(body) - 1, 0)
 
 
 def _order_page(lines: list[Line], width: float, cfg: dict[str, Any],
-                body_size: float | None = None, layout: str | None = None) -> tuple[int, list[Line]]:
-    """Reading order of one page. Columns are decided from body text only (see
-    ColumnEvidence), and then band by band down the page: a band with column text on both
-    sides is read left column then right column; a band with no body text (a figure, a table
-    of tiny print) is read row by row."""
+                body_size: float | None = None, layout: str | None = None,
+                paper_gutter: Gutter | None = None) -> tuple[int, list[Line], OrderCheck]:
+    """Reading order of one page: the PDF's own order, checked by geometry (see the section
+    comment). Returns the number of columns, the ordered lines and what the check found."""
+    check = OrderCheck()
     if not lines:
-        return 1, []
-    mid = width / 2
-    lines = _premerge(lines, mid)
-    _classify_cols(lines, width)
+        return 1, [], check
     if body_size is None:
         body_size = _body_size(lines)
-    ev = _evidence_lines(lines, width, body_size)
-    if not _page_two_columns(_column_evidence(ev), layout, cfg["two_column_min_share"]):
-        for ln in lines:
-            ln.col = "full"
-        return 1, _rows(lines)
+    bands = _bands(lines, width, body_size, layout, paper_gutter)
+    _label_columns(bands)
+    cols = 2 if any(b.gutter is not None and any(l.col == "right" for l in b.lines) for b in bands) else 1
+    native = _native_rows(lines, bands)
+    geometric = _geometric_order(bands, body_size, width)
+    # the same column labels for both orders (the geometric pass may move a stray piece)
+    mixes, back, steps = _native_problems(native, _column_text(bands, body_size, width))
+    check.row_mixes, check.back_steps = mixes, back
+    native_wrong = mixes >= 3 or (steps >= 6 and back >= 3 and back > 0.25 * steps)
+    final = geometric if native_wrong else native
+    check.source = "geometry" if native_wrong else "native"
 
-    ev_ids = {id(l) for l in ev}
-    col_ev = [l for l in ev if l.col != "full"]
+    # safety net: compare the final order with the layout order on body text
+    def key(l: Line) -> tuple:
+        return (round(l.y0, 1), round(l.x0, 1))
 
-    def beside_column_text(f: Line) -> bool:
-        for c in col_ev:
-            overlap = min(f.y1, c.y1) - max(f.y0, c.y0)
-            if overlap > 0.3 * min(f.y1 - f.y0, c.y1 - c.y0):
-                return True
-        return False
-
-    # Cuts: body-text lines across the middle, and other lines across the middle that have
-    # no column text beside them (a full-width figure's labels, a centred title).
-    cuts_lines = sorted([l for l in lines if l.col == "full"
-                         and (id(l) in ev_ids or not beside_column_text(l))], key=lambda l: l.y0)
-    cut_ids = {id(l) for l in cuts_lines}
-    rest = [l for l in lines if id(l) not in cut_ids]
-    for ln in rest:                    # a stray piece across the middle beside column text
-        if ln.col == "full":
-            ln.col = "left" if (ln.x0 + ln.x1) / 2 < mid else "right"
-    cuts = [(f.y0 + f.y1) / 2 for f in cuts_lines]
-    bands: list[list[Line]] = [[] for _ in range(len(cuts_lines) + 1)]
-    for ln in rest:
-        bands[bisect.bisect_right(cuts, (ln.y0 + ln.y1) / 2)].append(ln)
-    ordered: list[Line] = []
-    for i, band in enumerate(bands):
-        if any(id(l) in ev_ids for l in band):
-            ordered.extend(_rows([l for l in band if l.col == "left"]))
-            ordered.extend(_rows([l for l in band if l.col == "right"]))
-        else:
-            for ln in band:
-                ln.col = "full"
-            ordered.extend(_rows(band))
-        if i < len(cuts_lines):
-            ordered.append(cuts_lines[i])
-    return 2, ordered
+    geo_rank = {}
+    for i, l in enumerate(geometric):
+        for piece_key in [key(l)]:
+            geo_rank.setdefault(piece_key, i)
+    body_final = [l for l in final if _is_body(l, body_size, width)]
+    ranks = [geo_rank[key(l)] for l in body_final if key(l) in geo_rank]
+    check.agreement = round(_lis_share(ranks), 3)
+    if native_wrong:
+        check.uncertain = True
+        check.note = (f"the PDF's own text order looked wrong ({mixes} steps across the columns on one row, "
+                      f"{back} steps back up a column); used the layout order")
+    elif len(ranks) >= 8 and check.agreement < cfg.get("layout_min_agreement", 0.7):
+        check.uncertain = True
+        check.note = (f"the PDF's own text order and the page layout disagree "
+                      f"(only {check.agreement:.0%} of body lines in the same order)")
+    return cols, final, check
 
 
 # ----------------------------------------------------------------- hyphen repair
@@ -883,11 +1154,27 @@ def _next(v):
     return chr(ord(v) + 1) if isinstance(v, str) else v + 1
 
 
-def number_fits(num: str, last: tuple | None) -> bool:
+def effective_key(num: str, last: tuple | None, local: bool = False) -> tuple | None:
+    """A section number as a position in the paper. Inside an appendix section ("B"), headings
+    numbered by hand from 1 again ("1.", "2.1.") are its parts: B.1, B.2.1. That reading starts
+    only straight after the bare appendix heading ("B"), and goes on while the headings keep
+    that numbering (`local`); after "C.1" a "2." is not C.2."""
+    key = _number_key(num)
+    if key and last and isinstance(last[0], str) and isinstance(key[0], int) and (len(last) == 1 or local):
+        return (last[0],) + key
+    return key
+
+
+def is_local_number(num: str, last: tuple | None) -> bool:
+    """Is this a by-hand number inside an appendix section (digits after a lettered heading)?"""
+    return bool(num) and num[0].isdigit() and last is not None and isinstance(last[0], str)
+
+
+def number_fits(num: str, last: tuple | None, local: bool = False) -> bool:
     """Does a section number follow the previous one? 3.2 may follow 3.1 (next), 3 (first child),
     or 2.4 (next section); "A" may start the appendix after numbered sections. One skipped
     number is tolerated, in case a heading was missed."""
-    key = _number_key(num)
+    key = effective_key(num, last, local)
     if key is None:
         return True
     if last is None:
@@ -934,7 +1221,7 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
                      spaced: bool = False, last_number: tuple | None = None,
                      level_styles: dict[int, set] | None = None,
                      centered: bool = False, seen_abstract: bool = False,
-                     alone: bool = False) -> tuple[str, str, int] | None:
+                     alone: bool = False, top: bool = False, local: bool = False) -> tuple[str, str, int] | None:
     """A heading is recognised by its numbering or name, plus how it looks:
     bold, bigger than body text, ALL CAPS / small caps, italic (numbered
     subsections only) or set apart by extra space above it. A number must follow
@@ -944,11 +1231,11 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
     if top < body_size - 0.6:
         return None  # smaller than body text: captions, tables, footnotes
     info = _heading_info(ln.text)
-    if info and info[0] and not number_fits(info[0], last_number):
+    if info and info[0] and not number_fits(info[0], last_number, local):
         return None
     if info is None and level_styles:
         relaxed = _heading_info_relaxed(ln.text)
-        if relaxed and number_fits(relaxed[0], last_number) and \
+        if relaxed and number_fits(relaxed[0], last_number, local) and \
                 _style(ln) in level_styles.get(relaxed[2], set()):
             return relaxed  # same number pattern, font and size as other headings of this level
     if info:
@@ -963,6 +1250,10 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
             return info  # e.g. "3.3.1 Weighted quantile sketch" in italics
         if num and spaced and len(title.split()) <= 10:
             return info  # plain numbered line set apart by space
+        if (num and top and level_styles and _style(ln) in level_styles.get(level, set())
+                and _looks_like_title(title, max_words=10)):
+            return info  # at the top of a column, where space above cannot be seen: the same
+                         # look as the paper's other headings of this level
         return None
     if (not centered and (seen_numeric or seen_abstract)
             and _looks_like_title(ln.text, max_words=16)):
@@ -1090,6 +1381,8 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         return b.y0 - a.y0 > 1.5 * usual
 
     last_number: tuple | None = None             # number of the last numbered heading
+    local_numbering = False                      # inside an appendix section numbered by hand
+    scan_local = False
     level_styles: dict[int, set] = defaultdict(set)  # looks of numbered headings, per level
 
     # First look over the whole document: how do its clearly numbered headings look?
@@ -1098,7 +1391,7 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
     scan_last: tuple | None = None
     for ln0 in lines:
         info0 = _heading_info(ln0.text)
-        if not info0 or not info0[0] or not number_fits(info0[0], scan_last):
+        if not info0 or not info0[0] or not number_fits(info0[0], scan_last, scan_local):
             continue
         top0 = ln0.max_size or ln0.size
         title0 = info0[1]
@@ -1106,7 +1399,9 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
             continue
         if top0 < body_size - 0.6:
             continue
-        scan_last = _number_key(info0[0]) or scan_last
+        was_local = is_local_number(info0[0], scan_last)
+        scan_last = effective_key(info0[0], scan_last, scan_local) or scan_last
+        scan_local = was_local
         level_styles[info0[2]].add(_style(ln0))
         if info0[2] == 1 and re.match(r"^\d", info0[0]):
             section_styles.add(_style(ln0))
@@ -1134,11 +1429,18 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
                 and right - line.x1 > 2 * max(line.size, 1)
                 and usual + 0.25 * max(line.size, 1) < nxt.y0 - line.y0 < usual + 2.5 * max(line.size, 1))
 
+    def top_of_column(line: Line, k: int) -> bool:
+        """The first line of a column on its page, and short (not a sentence running on)."""
+        if k > 0 and lines[k - 1].page == line.page and lines[k - 1].col == line.col:
+            return False
+        right = col_right.get((line.page, line.col), line.x1)
+        return right - line.x1 > 2 * max(line.size, 1)
+
     def heading_test(line: Line, k: int):
         seen_abstract = any(h.title.lower().startswith("abstract") for h in result.headings)
         return _is_heading_line(line, body_size, seen_numeric, section_styles, is_spaced(k),
                                 last_number, level_styles, is_centered(line), seen_abstract,
-                                alone_on_line(line, k))
+                                alone_on_line(line, k), top_of_column(line, k), local_numbering)
 
     def heading_at(k: int):
         return heading_test(lines[k], k)
@@ -1213,7 +1515,9 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
             flush_chunk()
             number, title, level = info
             if number:
-                last_number = _number_key(number) or last_number
+                was_local = is_local_number(number, last_number)
+                last_number = effective_key(number, last_number, local_numbering) or last_number
+                local_numbering = was_local
                 level_styles[level].add(_style(ln))
             if re.match(r"^\d", number):
                 seen_numeric = True

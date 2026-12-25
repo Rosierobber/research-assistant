@@ -273,12 +273,54 @@ def _plain(tex: str) -> str:
     return re.sub(r"[ \t]+", " ", t)
 
 
+def _appendix_page_heading(tex: str) -> str:
+    """The appendix package with its "page" option prints a title ("Appendices", or the name
+    set with \\renewcommand\\appendixpagename) where the appendices begin."""
+    m = re.search(r"\\usepackage\s*\[([^\]]*)\]\s*\{appendix\}", tex)
+    if not m or "page" not in [o.strip() for o in m.group(1).split(",")]:
+        return tex
+    n = re.search(r"\\renewcommand\s*\{?\\appendixpagename\}?\s*\{([^{}]*)\}", tex)
+    name = n.group(1).strip() if n else "Appendices"
+    for start in ("\\begin{appendices}", "\\appendixpage"):
+        k = tex.find(start, tex.find("\\begin{document}"))
+        if k >= 0:
+            return tex[:k] + "\\section*{" + name + "}" + tex[k:]
+    return tex
+
+
+# Commands whose text is not a body paragraph: headings and captions, and the title and author
+# blocks, which print in the title area or as a footnote, not where they stand in the source.
+_OWN_PLACE_COMMANDS = ("section", "subsection", "subsubsection", "paragraph", "caption", "title",
+                       "author", "institute", "icmlauthor", "icmlaffiliation", "icmlcorrespondingauthor",
+                       "affiliation", "thanks")
+
+
+def _drop_commands(tex: str, names: tuple[str, ...]) -> str:
+    """Remove each command with all its brace arguments (nested braces are handled)."""
+    pat = re.compile(r"\\(" + "|".join(names) + r")\*?\s*(\[[^\]]*\])?\s*(?=\{)")
+    out, pos = [], 0
+    for m in pat.finditer(tex):
+        if m.start() < pos:
+            continue
+        end = m.end()
+        while end < len(tex) and tex[end] == "{":
+            _, end = _balanced(tex, end)
+            while end < len(tex) and tex[end] in " \t":
+                end += 1
+        out.append(tex[pos:m.start()])
+        out.append("\n\n")
+        pos = end
+    out.append(tex[pos:])
+    return "".join(out)
+
+
 def build_key(src_dir: str | Path) -> LatexKey:
     src = Path(src_dir)
     main = find_main_tex(src)
     if main is None:
         raise FileNotFoundError(f"No main .tex file with \\documentclass in {src}")
     tex = _read_with_inputs(main, main.parent)
+    tex = _appendix_page_heading(tex)
     has_abstract = "\\begin{abstract}" in tex.split("\\end{document}")[0]
     tex = expand_macros(tex, _printed_heading_definitions(src))
     body_start = tex.find("\\begin{document}")
@@ -310,8 +352,7 @@ def build_key(src_dir: str | Path) -> LatexKey:
     for env in DROP_ENVS:
         e = re.escape(env)
         work = re.sub(r"\\begin\{" + e + r"\}.*?\\end\{" + e + r"\}", "\n\n", work, flags=re.S)
-    work = re.sub(r"\\(section|subsection|subsubsection|paragraph|caption|title|author)\*?\s*(\[[^\]]*\])?\s*\{[^{}]*(\{[^{}]*\}[^{}]*)*\}",
-                  "\n\n", work)
+    work = _drop_commands(work, _OWN_PLACE_COMMANDS)
     for block in re.split(r"\n\s*\n", work):
         text = re.sub(r"\s+", " ", _plain(block)).strip()
         words = re.findall(r"[A-Za-z]+", text.replace(MATH_MARK.strip(), " "))

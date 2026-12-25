@@ -34,6 +34,8 @@ PAPERS = {
     "2010.11929": "ViT", "1907.11692": "RoBERTa", "1608.06993": "DenseNet", "2505.17451": "CLIMB",
     # added after review round 4
     "1703.06870": "Mask R-CNN", "2106.09685": "LoRA",
+    # added after review round 5
+    "1610.02391": "Grad-CAM", "1506.01497": "Faster R-CNN", "2103.00020": "CLIP",
 }
 SPEC_PAPERS = ["1512.03385", "1810.04805", "1706.03762"]
 ROOT = Path(__file__).resolve().parent.parent

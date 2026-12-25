@@ -8,8 +8,7 @@ import pytest
 from pdf_factory import BODY_FONT, BOLD_FONT, MARGIN_X, PAGE_H, PAGE_W, TOP, make_labelled_figure_page
 from eval.latex_key import build_key
 from eval.score import _norm_heading, mixed_column_count, page_scores
-from research_assistant.pdf_reader import (ColumnEvidence, _page_two_columns, document_layout,
-                                           read_pdf)
+from research_assistant.pdf_reader import GutterFind, document_layout, read_pdf
 from research_assistant.textmatch import compact
 
 
@@ -86,15 +85,28 @@ def test_column_check_does_not_blame_captions_that_start_alike(tmp_path):
 
 # ---- 2. the paper's other pages are evidence ----------------------------------------------
 
-def test_thin_page_follows_the_papers_layout():
-    clear_two = ColumnEvidence(n_left=20, n_right=20, n_full=2, half_share=0.9, edges_ok=True)
-    clear_one = ColumnEvidence(n_left=0, n_right=0, n_full=40, half_share=0.0, edges_ok=True)
-    thin = ColumnEvidence(n_left=2, n_right=1, n_full=4, half_share=0.55, edges_ok=True)
+def test_thin_page_follows_the_papers_layout(tmp_path):
+    clear_two = GutterFind((290.0, 305.0), left=20, right=20, across=2)
+    clear_one = GutterFind(None, full_lines=40)
+    thin = GutterFind((290.0, 305.0), left=2, right=2, across=1)
     assert document_layout([clear_two] * 5 + [thin]) == "two"
     assert document_layout([clear_one] * 5 + [thin]) == "one"
-    assert _page_two_columns(thin, "two", 0.5)
-    assert not _page_two_columns(thin, "one", 0.5)      # a one-column paper asks for more
-    assert _page_two_columns(clear_two, "one", 0.5)     # a clear page decides for itself
+    # a real paper: three clear two-column pages, then a last page with only 3 short rows per column
+    pdf = tmp_path / "thin.pdf"
+    doc = pymupdf.open()
+    lx, rx = MARGIN_X, PAGE_W / 2 + 9
+    for n in (30, 30, 30, 3):
+        page = doc.new_page(width=PAGE_W, height=PAGE_H)
+        for k in range(n):
+            page.insert_text((lx, TOP + 12 * k), f"left text line {k:02d} of this page runs to the gap",
+                             fontname=BODY_FONT, fontsize=10)
+        for k in range(n):
+            page.insert_text((rx, TOP + 12 * k), f"right text line {k:02d} of this page also runs on",
+                             fontname=BODY_FONT, fontsize=10)
+    doc.save(str(pdf))
+    doc.close()
+    r = read_pdf(pdf)
+    assert [p.columns for p in r.pages] == [2, 2, 2, 2]
 
 
 # ---- 3. unnumbered headings ---------------------------------------------------------------
