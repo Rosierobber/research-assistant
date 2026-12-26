@@ -4,7 +4,8 @@ Build order is in SPEC.md. Each step stops for Rabia's approval.
 
 ## Step 1: Core and PDF reader (branch `claude/step-1-core-pdf-reader-3gql9v`)
 
-Status: fixes for review round 3 done and scored on all 11 arXiv papers; waiting for approval.
+Status: approved and merged into main on 2026-12-26 (PR #1, head f4966ea), after the unseen-paper
+check below found no scrambled page.
 
 ### What was built
 - `.gitignore` first: PDFs, .tex/.bib, .docx, CSVs, results/, figures/, images, audio,
@@ -442,8 +443,52 @@ Every remaining mistake:
 Synthetic benchmark (120 papers): paragraphs 2632/2632, headings 1192/1192, hyphens 3219/3219,
 order 2512/2512, sentence pages 10450/10450.
 
+### Unseen-paper check (2026-12-26, commit f4966ea, no code changed)
+Rabia's rule: merge if no page is badly scrambled, or every scrambled page is flagged "layout uncertain".
+5 arXiv papers that no session had tested, 4 of them two-column, different templates. Run with the
+repo's `eval/arxiv_eval.py` (papers added to its list at run time from a script outside the repo; PDFs
+and sources kept outside the repo). Cloud machine, Python 3.13, PyMuPDF 2.3 (MuPDF 1.28.7), wordfreq 3.1.1.
+`python -m pytest -q` without the papers: `122 passed, 16 skipped`.
+
+| Paper | Template | Headings found | Headings correct | Paragraphs | Order | Hyphens | Pages | Mixed | 2-col pages read / checked | Layout uncertain |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Focal Loss 1708.02002 | ICCV | 18/18 | 18/18 | 66/66 | 65/65 | 152/152 | 339/339 | 0 | 10 / 10 | none |
+| ELMo 1802.05365 | NAACL | 26/26 | 26/26 | 96/96 | 95/95 | 244/244 | 371/371 | 0 | 13 / 13 | none |
+| Double DQN 1509.06461 | AAAI | **4/18** | 4/4 | 58/58 | 57/57 | 149/149 | 284/284 | 0 | 8 / 8 | none |
+| Batch Norm 1502.03167 | ICML | 18/18 | 18/18 | 56/56 | 55/55 | 181/181 | 287/287 | 0 | 9 / 9 | none |
+| GAN 1406.2661 | NIPS (one column) | 11/12 | 11/12 | 32/32 | 31/31 | 18/18 | 195/195 | 0 | 0 / 0 | none |
+
+Scrambling, checked a second way with a script independent of the reader: on all 40 two-column
+pages, every PDF text line (split at that page's own gutter) that could be found once in the reader's
+text was checked for top-to-bottom order inside its column and for right-column lines placed before
+left-column lines of the same band. Result: no body-text line out of order in any column. The few
+flags were table cells read row by row (Focal Loss p.6, ELMo p.7), figure-band captions read before the
+text band under them (Batch Norm p.7, Double DQN p.4), the author block (Batch Norm p.1) and one
+reference entry (Focal Loss p.10). Pages read as one column (ELMo p.11, p.15; Double DQN p.9-13; Batch
+Norm p.10-11) were looked at: text in one column only, or a table page. No page is badly scrambled and
+no page was flagged uncertain, so step 1 was merged under her rule.
+
+Known gaps found by this check:
+- **Double DQN headings 4/18.** AAAI's unnumbered headings (12 pt bold centred sections, 11 pt bold
+  subsections such as "Deep Q Networks") are not found when a paper has no numbered sections, so every
+  chunk up to the Acknowledgments is stored under "Abstract". Reading order is not affected.
+- GAN "4.1 Global Optimality of pg = pdata": the reader's heading is right; the answer key drops the
+  math in the title, so it scores as one missing and one extra heading (key problem, not the reader).
+- Table text inside a sentence (the known build-step-3 gap): ELMo p.6-7 Tables 4 and 5 inside "In the
+  SRL case, ... the task-specific context representations ..."; ELMo p.7 Table 6 inside "These
+  observations can be quantified using an ... intrinsic evaluation"; Batch Norm p.7-8 Table 4 inside the
+  Conclusion ("also ap-Model Resolution Crops ...", hyphen in "apply" not repaired there).
+- Hyphen misses on these 5 papers: none. The 5 earlier uncertain hyphen cases still stand (Transformer
+  Berkeley-Parser, VGG preprocessing, XGBoost defacto and prefecthing, DenseNet relearn), plus Faster
+  R-CNN predefined, CLIP predefined and under-estimating (marked uncertain) and CLIP hyperparameters
+  (not marked uncertain).
+Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the repo).
+
 ### Broken / not done
-- Nothing known beyond the mistakes listed under arXiv run 5.
+- Unnumbered headings in papers without numbered sections (AAAI style, Double DQN 4/18); see the
+  unseen-paper check.
+- Table and figure text inside sentences (build step 3).
+- The mistakes listed under arXiv run 6.
 
 ### Uncertain
 - The synthetic scores are high partly because the reader was tuned on these layouts. Real papers
