@@ -24,18 +24,20 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .llm import LLM, LLMUnavailable
-from .retrieval import Passage, Retriever, STOPWORDS, label_passages, query_terms, term_in_text
+from .retrieval import Passage, Retriever, STOPWORDS, label_passages, name_like_terms, query_terms, term_in_text
 from .sentences import split_sentences
 
 NOT_FOUND = "Not found"
 
 DEFAULTS: dict[str, Any] = {
-    "top_k": 6,                 # passages given to the model
+    "top_k": 10,                # passages given to the model (6, 10, 15 tested in round 2: 10 chosen)
     "window_sentences": 1,      # neighbours on each side of a matching sentence (same page)
     "min_term_share": 0.5,      # keyword match: passage must hold at least this share of the question's words
     "min_similarity": 0.6,      # meaning match: cosine similarity needed (meaning search only; tuned in round 1)
     "min_support": 0.6,         # share of an answer sentence's words that must be in its cited passages
     "quote_passages": 3,        # passages shown when no model is used
+    "context_tokens": 4096,     # the model's whole window: system prompt + passages + question + answer
+    "reply_tokens": 512,        # kept free for the model's answer
 }
 
 SYSTEM_PROMPT = """You answer questions about research papers for one researcher.
@@ -116,11 +118,34 @@ def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def build_prompt(question: str, passages: list[Passage]) -> str:
+def build_prompt(question: str, passages: list[Passage], missing: list[str] | None = None) -> str:
     blocks = [f'<passage id="P{i}">\n{_escape(p.text)}\n</passage>' for i, p in enumerate(passages, 1)]
+    note = ""
+    if missing:
+        note = (f"\nNote from the app (not from a document): the Library never mentions {', '.join(missing)}. "
+                "If the answer depends on that, reply: Not found")
     return ("Passages from the researcher's Library:\n\n" + "\n\n".join(blocks)
-            + f"\n\nQuestion: {_escape(question.strip())}\n"
+            + f"\n\nQuestion: {_escape(question.strip())}" + note + "\n"
             + "Answer using only the passages, with a passage ID after every sentence, or reply: Not found")
+
+
+def estimate_tokens(text: str) -> int:
+    """Tokens a prompt will take, estimated on the safe side: one token per 3 characters.
+    English prose is about 4 characters per token for the BPE tokenizers of 3B models; papers
+    with numbers, symbols and formulas are denser, so 3 leaves room. The real model's tokenizer
+    is not on the build machine; check on the laptop (Ollama reports prompt_eval_count)."""
+    return -(-len(text) // 3)
+
+
+def fit_to_budget(question: str, passages: list[Passage], context_tokens: int, reply_tokens: int,
+                  missing: list[str] | None = None) -> list[Passage]:
+    """Drop the lowest-ranked passages until system prompt + passages + question + room for the
+    answer fit in the model's window."""
+    keep = list(passages)
+    while keep and (estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(build_prompt(question, keep, missing))
+                    + reply_tokens > context_tokens):
+        keep.pop()
+    return keep
 
 
 # --------------------------------------------------------------------------- checking the model's answer
@@ -239,26 +264,32 @@ def ask(question: str, retriever: Retriever, llm: LLM | None = None,
     if not question or not question.strip():
         return Answer(question, "not_found", NOT_FOUND, warnings=["The question was empty."])
     missing = retriever.missing_names(question) if hasattr(retriever, "missing_names") else []
-    if missing:
+    names = name_like_terms(question)
+    if missing and len(missing) >= len(names):
+        # every name in the question is missing from the Library: nothing can answer it
         return Answer(question, "not_found", NOT_FOUND,
                       warnings=[f"The Library never mentions {', '.join(missing)}."])
+    missing_note = [f"The Library never mentions {', '.join(missing)}; searched for the rest."] if missing else []
     found = retriever.search(question, int(cfg["top_k"]))
     passages = relevant(question, found, float(cfg["min_term_share"]), float(cfg["min_similarity"]))
+    passages = fit_to_budget(question, passages, int(cfg["context_tokens"]), int(cfg["reply_tokens"]), missing)
     if not passages:
-        return Answer(question, "not_found", NOT_FOUND)
+        return Answer(question, "not_found", NOT_FOUND, warnings=missing_note)
     label_passages(passages)
 
     if llm is None:
-        return _quotes(question, passages, cfg, "No model is used (llm.backend: none), so these are the "
-                                                 "matching Library passages, word for word.")
+        ans = _quotes(question, passages, cfg, "No model is used (llm.backend: none), so these are the "
+                                                "matching Library passages, word for word.")
+        ans.warnings = missing_note + ans.warnings
+        return ans
     try:
-        raw = llm.generate(SYSTEM_PROMPT, build_prompt(question, passages))
+        raw = llm.generate(SYSTEM_PROMPT, build_prompt(question, passages, missing))
     except LLMUnavailable as exc:
         return _quotes(question, passages, cfg, f"The local model could not answer: {exc} "
                                                  "These are the matching Library passages, word for word.")
 
     if _is_not_found(raw.strip()):
-        return Answer(question, "not_found", NOT_FOUND, model=llm.name)
+        return Answer(question, "not_found", NOT_FOUND, model=llm.name, warnings=missing_note)
     kept, removed = check_answer(raw, passages, float(cfg["min_support"]))
     if not kept:
         ans = Answer(question, "not_found", NOT_FOUND, removed=removed, model=llm.name)
@@ -280,7 +311,7 @@ def ask(question: str, retriever: Retriever, llm: LLM | None = None,
     ans = Answer(question, "answered", " ".join(out_sentences),
                  citations=[p.label for p in cited_passages], passages=cited_passages,
                  removed=removed, model=llm.name)
-    ans.warnings = _passage_warnings(cited_passages)
+    ans.warnings = missing_note + _passage_warnings(cited_passages)
     return ans
 
 

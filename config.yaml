@@ -12,12 +12,13 @@ pdf:
   max_chunk_chars: 3000          # long sections are split at paragraph breaks (same section)
 
 questions:                       # Library questions (build step 2)
-  top_k: 6                       # passages given to the model
+  top_k: 10                      # passages given to the model (6, 10, 15 tested; 10 chosen)
   window_sentences: 1            # neighbour sentences on each side of a match (same page only)
   min_term_share: 0.5            # keyword match: share of the question's words (rare words weigh more)
   min_similarity: 0.6            # meaning match: cosine similarity needed (tuned on half of 40 questions)
   min_support: 0.6               # share of an answer sentence's words that must be in its cited passage
   quote_passages: 3              # passages shown word for word when no model is used
+  reply_tokens: 512              # kept free for the answer inside llm.context_tokens (4096)
 
 llm:
   backend: ollama                # ollama, or none (show matching passages only, no model)

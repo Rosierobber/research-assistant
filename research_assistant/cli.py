@@ -62,7 +62,8 @@ def _ask(cfg, question: str, no_model: bool) -> int:
             coll = open_chroma_collection(str(cfg.path(cfg.vector_search.get("path", "data/chroma"))))
             retriever = HybridRetriever([retriever, VectorRetriever(store, coll, int(qs.get("window_sentences", 1)))])
         llm = None if no_model else make_llm(cfg.llm)
-        answer = ask(question, retriever, llm, qs)
+        settings = dict(qs, context_tokens=int(cfg.llm.get("context_tokens", 4096)))
+        answer = ask(question, retriever, llm, settings)
     print(answer.render())
     return 0
 

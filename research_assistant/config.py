@@ -20,12 +20,13 @@ DEFAULTS: dict[str, Any] = {
         "max_chunk_chars": 3000,
     },
     "questions": {
-        "top_k": 6,
+        "top_k": 10,
         "window_sentences": 1,
         "min_term_share": 0.5,
         "min_similarity": 0.6,
         "min_support": 0.6,
         "quote_passages": 3,
+        "reply_tokens": 512,
     },
     "llm": {
         "backend": "ollama",
