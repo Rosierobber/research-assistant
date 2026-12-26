@@ -35,3 +35,6 @@ python -m research_assistant sync
 Git uses your normal sign-in. The app keeps its own read-only copy in `data/repos/`, records the
 commit ID, and shows changed CSV values in `results/` and the paper lines in `paper/` that print an
 old value or use the changed result. It never changes your files.
+
+A paper line that still prints an old value stays as an open warning on every sync until the paper is
+corrected. `sync --warnings` lists them; `sync --dismiss <number>` closes one by hand.

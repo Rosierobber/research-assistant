@@ -23,13 +23,15 @@ def main(argv: list[str] | None = None) -> int:
     ak.add_argument("--no-model", action="store_true", help="show matching passages only, without the model")
     sy = sub.add_parser("sync", help="read paper repos from GitHub (read only)")
     sy.add_argument("names", nargs="*", help="repo names from config.yaml (default: all)")
+    sy.add_argument("--dismiss", type=int, metavar="NUMBER", help="close an open warning by its number")
+    sy.add_argument("--warnings", action="store_true", help="list open warnings without syncing")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
     if args.command == "ask":
         return _ask(cfg, args.question, args.no_model)
     if args.command == "sync":
-        return _sync(cfg, args.names)
+        return _sync(cfg, args.names, args.dismiss, args.warnings)
     if args.command == "read":
         paths = args.paths or [str(f) for f in cfg.library_folders]
         if not paths:
@@ -65,8 +67,23 @@ def _ask(cfg, question: str, no_model: bool) -> int:
     return 0
 
 
-def _sync(cfg, names: list[str]) -> int:
-    from .gitsync import SyncError, repos_from_config, sync_repo
+def _sync(cfg, names: list[str], dismiss: int | None = None, list_only: bool = False) -> int:
+    from .gitsync import SyncError, dismiss_warning, open_warnings, repos_from_config, sync_repo
+
+    if dismiss is not None:
+        with Store(cfg.database) as store:
+            ok = dismiss_warning(store, dismiss)
+        print(f"Warning #{dismiss} dismissed." if ok else f"No open warning #{dismiss}.")
+        return 0 if ok else 2
+    if list_only:
+        with Store(cfg.database) as store:
+            ws = open_warnings(store)
+        if not ws:
+            print("No open warnings.")
+        for w in ws:
+            where = "; ".join(f"line {n}: {t}" for n, t in w["current_lines"]) or w["line_text"]
+            print(f"#{w['warning_id']} [{w['repo_name']}] {w['paper_file']} {where}\n  - {w['reason']}")
+        return 0
 
     try:
         repos = repos_from_config(cfg.sync)

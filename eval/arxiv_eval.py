@@ -36,6 +36,9 @@ PAPERS = {
     "1703.06870": "Mask R-CNN", "2106.09685": "LoRA",
     # added after review round 5
     "1610.02391": "Grad-CAM", "1506.01497": "Faster R-CNN", "2103.00020": "CLIP",
+    # the unseen-paper check of step 1, added to the test set in step 2 review round 1
+    "1708.02002": "Focal Loss", "1802.05365": "ELMo", "1509.06461": "Double DQN",
+    "1502.03167": "Batch Norm", "1406.2661": "GAN",
 }
 SPEC_PAPERS = ["1512.03385", "1810.04805", "1706.03762"]
 ROOT = Path(__file__).resolve().parent.parent

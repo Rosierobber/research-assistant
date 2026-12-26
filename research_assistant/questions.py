@@ -32,7 +32,8 @@ NOT_FOUND = "Not found"
 DEFAULTS: dict[str, Any] = {
     "top_k": 6,                 # passages given to the model
     "window_sentences": 1,      # neighbours on each side of a matching sentence (same page)
-    "min_term_share": 0.5,      # best passage must hold at least this share of the question's words
+    "min_term_share": 0.5,      # keyword match: passage must hold at least this share of the question's words
+    "min_similarity": 0.6,      # meaning match: cosine similarity needed (meaning search only; tuned in round 1)
     "min_support": 0.6,         # share of an answer sentence's words that must be in its cited passages
     "quote_passages": 3,        # passages shown when no model is used
 }
@@ -206,12 +207,30 @@ def _passage_warnings(passages: list[Passage]) -> list[str]:
     return out
 
 
-def _relevant(question: str, passages: list[Passage], min_term_share: float) -> list[Passage]:
-    terms = query_terms(question)
-    if not terms:
-        return []
-    need = max(1, math.ceil(len(terms) * min_term_share))
-    return [p for p in passages if len([t for t in terms if term_in_text(t, p.text)]) >= need]
+def passes(question: str, p: Passage, min_term_share: float, min_similarity: float) -> bool:
+    """Does this passage show that the Library speaks to the question? Either enough of the
+    question's words (keyword match; rare words weigh more), OR meaning search scored it at least
+    `min_similarity` (meaning match). Each kind has its own limit, so a reworded question that
+    shares few words with its answer can still be answered."""
+    if p.term_share is not None:
+        by_words = p.term_share >= min_term_share
+    else:
+        terms = query_terms(question)
+        need = max(1, math.ceil(len(terms) * min_term_share)) if terms else None
+        by_words = need is not None and len([t for t in terms if term_in_text(t, p.text)]) >= need
+    by_meaning = p.similarity is not None and p.similarity >= min_similarity
+    return by_words or by_meaning
+
+
+def relevant(question: str, passages: list[Passage], min_term_share: float,
+             min_similarity: float) -> list[Passage]:
+    """Answer or "Not found" is decided for the question as a whole: if at least one passage passes
+    its limit, all the passages found are given to the model (best first), because the passage that
+    answers a reworded question is often not the one with the highest score. If none passes, the
+    answer is "Not found". Wrong picks among the passages are caught by the answer check."""
+    if any(passes(question, p, min_term_share, min_similarity) for p in passages):
+        return list(passages)
+    return []
 
 
 def ask(question: str, retriever: Retriever, llm: LLM | None = None,
@@ -219,8 +238,12 @@ def ask(question: str, retriever: Retriever, llm: LLM | None = None,
     cfg = dict(DEFAULTS, **(settings or {}))
     if not question or not question.strip():
         return Answer(question, "not_found", NOT_FOUND, warnings=["The question was empty."])
+    missing = retriever.missing_names(question) if hasattr(retriever, "missing_names") else []
+    if missing:
+        return Answer(question, "not_found", NOT_FOUND,
+                      warnings=[f"The Library never mentions {', '.join(missing)}."])
     found = retriever.search(question, int(cfg["top_k"]))
-    passages = _relevant(question, found, float(cfg["min_term_share"]))
+    passages = relevant(question, found, float(cfg["min_term_share"]), float(cfg["min_similarity"]))
     if not passages:
         return Answer(question, "not_found", NOT_FOUND)
     label_passages(passages)

@@ -509,7 +509,7 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
 
 ## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
 
-Status: built, waiting for Rabia's approval. Not merged.
+Status: review round 1 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
 
 ### What was built
 - `research_assistant/retrieval.py`: finds Library passages for a question.
@@ -611,5 +611,88 @@ passages but not the CIFAR-10 section: keyword ranking is rough.
 2. Answer quality and speed with the real model: `python -m research_assistant ask "<question>"`.
 3. GitHub Sync with her real sign-in: needs Git for Windows; add a repo to `config.yaml`, then
    `python -m research_assistant sync`.
-4. ChromaDB, if she wants meaning search (download size to be checked before asking; its default
-   embedding model is a further download on first use).
+4. ChromaDB, if she wants meaning search: about 190 MB download, about 550 MB on disk with its
+   embedding model (measured on Linux; needs her OK), and its indexing speed.
+
+### Review round 1 of 3 (Rabia's 6 points)
+
+**1. ChromaDB on the build machine only.** Installed chromadb 1.5.9 and its default embedding model
+(all-MiniLM-L6-v2, ONNX) in a Python 3.11 environment on the cloud machine. Nothing was installed on
+the laptop. tokenizers 1.0 breaks this chromadb's embedding model, so tokenizers is pinned below 1.0.
+Size it would take on the laptop, measured here on Linux (Windows should be close, not measured):
+- download: about 106 MB of packages (84 files) + 83 MB model = **about 190 MB**;
+- on disk: about 463 MB for chromadb and its 80 helper packages + 91 MB model = **about 550 MB**.
+Indexing 8 papers (4,532 sentences) took about 2 min 20 s on the cloud machine; laptop speed unknown.
+These packages stay out of `requirements.txt` (listed there as comments, optional).
+
+**2. Meaning search has its own limit.** The old `_relevant()` dropped every passage with under half of
+the question's words, including good meaning matches. Now (`questions.passes()`, `relevant()`):
+- a passage passes by words (keyword match) OR by meaning (cosine similarity >= `min_similarity`);
+- the decision "answer or Not found" is made for the question as a whole: if one passage passes, all
+  passages found go to the model, because the passage that answers a reworded question is often not
+  the top-scoring one (the answer check still removes unsupported sentences);
+- the keyword share now weighs rare words more (IDF over the Library's sentences), so a question with
+  one common word ("layers") no longer passes on that word alone;
+- a question that names something the Library never mentions, in its text or a file name (GPT-3,
+  LoRA, Japanese), gets "Not found" straight away, with the name in the note;
+- the meaning search uses cosine distance and searches only the current version of each file.
+Test set: 20 reworded questions and 20 questions whose answer is not in the papers, on 8 arXiv papers
+(ResNet, BERT, Transformer, Adam, GAN, Batch Norm, U-Net, ViT): `eval/questions_round1.json`,
+`python -m eval.questions_eval`. The limit was chosen on the odd-numbered half (0.6) and is reported on
+the even half. No model runs here, so this scores what reaches the model:
+| | Keyword only | Meaning + keyword (limit 0.6) |
+|---|---|---|
+| Reworded, right (answer in the passages given) | 9/20 | 11/20 (report half 5/10) |
+| Reworded, wrong "Not found" | 9/20 | 4/20 (report half 2/10) |
+| Reworded, wrong answer (passages given, none holds the answer) | 2/20 | 5/20 (report half 3/10) |
+| Not in papers, right "Not found" | 19/20 | 18/20 (report half 8/10) |
+| Not in papers, wrong answer (passages given) | 1/20 | 2/20 (report half 2/10) |
+The two not-in-papers questions that still reach the model: "How many GPUs were used to train the GAN?"
+and "What is the carbon footprint of training the big Transformer model?". A "wrong answer" here means
+the model is given passages without the answer: it must then say Not found, and anything it makes up
+is checked by the answer check; that can only be tested with the real model on the laptop.
+Full output: `step2/round1/questions_eval.txt` and `.json` in the project folder.
+
+**3. Sync warnings stay open.** New `sync_warnings` table. A paper line that prints an old value (or
+uses a changed result's file or `\ref`s its figure) becomes a numbered warning. Every sync, also with
+no new commit, checks each open warning again at the current commit and shows all open ones. A
+warning closes only when the paper no longer prints the old value (for a mention: that line was
+edited), when the CSV holds the old value again, when the paper file is removed, or when Rabia
+dismisses it (`python -m research_assistant sync --dismiss <number>`; `sync --warnings` lists them).
+Line numbers are updated when lines move. Test (`test_warning_stays_open_until_the_paper_is_fixed`):
+0.941 -> 0.938 while the paper prints 94.1%; warning on that sync, again on a sync with no new commit,
+again after an unrelated commit (not duplicated), closed after the paper is changed to 93.8%, and not
+shown after that. Also tested: dismiss, CSV going back, lines moving, the command line.
+
+**4. Headings with no section number.** General rule (`infer_unnumbered_styles`), used only in papers
+that have no numbered headings at all: the paper's heading looks are learned from the paper itself.
+A look (bold or caps, size) counts if it is bigger than body text, used for short title-like lines that
+stand apart (space above or top of a column) after the first named heading (Abstract, ...), and used
+at least twice or by a named heading such as References. Bigger looks are higher levels. Centred
+headings are accepted when they have such a look. A bug found on the way: the first scan of numbered
+headings took a title starting with "A " ("A Study of ...") as appendix A; it now skips letters before
+any numbered section, like the main pass already did.
+Headings, Python 3.11, before -> after (all 21 papers):
+- Double DQN: 4/18 -> **18/18** (precision 18/18).
+- All 20 other papers unchanged on every score (headings, paragraphs, order, hyphens, pages, mixed
+  columns; Adam's headings list identical): ResNet 16/16, BERT 31/31, Transformer 26/26, VGG 24/24,
+  U-Net 9/9, XGBoost 33/33, ViT 34/34, RoBERTa 28/28, DenseNet 13/13, CLIMB 23/23, Mask R-CNN 17/17,
+  LoRA 39/39, Grad-CAM 43/43, Faster R-CNN 16/16, CLIP 43/43, Focal Loss 18/18, ELMo 26/26,
+  Batch Norm 18/18, GAN 11/12 (answer-key problem from step 1), Adam (no LaTeX key).
+- Synthetic benchmark (120 papers) unchanged: every score 100%, same counts as main.
+Tests: `tests/test_step2_round1_headings.py`.
+
+**5. Everything on Python 3.11.** Python 3.11.18, PyMuPDF 2.3, all 21 arXiv papers (the 16 from step 1 and
+the 5 unseen ones, now in `eval/arxiv_eval.py`) downloaded to a folder outside the repo:
+`python -m pytest -v` -> **`215 passed`, 0 skipped**. Adam no longer counts as skipped: it has no LaTeX
+answer key, so its test runs the reader checks only (status, stamp, mixed columns, headings found,
+pages >= 98%) and passes on those. Also run on Python 3.13: 214 passed (before the real-ChromaDB test
+was added). Full output: `step2/round1/pytest_py311.txt`, `arxiv_before_headings.*`, `arxiv_after.*`,
+`synthetic120_main.txt`, `synthetic120_round1.txt` in the project folder.
+
+**Still uncertain after round 1**
+- Retrieval with the small embedding model misses some reworded questions (5 of 20 never had the
+  answer among the passages given). A bigger embedding model would cost more download and time.
+- 2 of 20 not-in-papers questions still reach the model; Not found then depends on the model.
+- The new heading rule is tested on one real paper without numbered headings (Double DQN) and on
+  synthetic pages; other templates without numbers may differ.

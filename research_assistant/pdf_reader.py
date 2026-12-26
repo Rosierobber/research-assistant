@@ -1216,12 +1216,50 @@ def _style(ln: Line) -> tuple[bool, bool, float]:
     return ln.bold, _caps(title), round(ln.max_size or ln.size, 1)
 
 
+def infer_unnumbered_styles(lines: list[Line], body_size: float, spaced_or_top) -> dict[tuple, int]:
+    """For a paper with NO numbered headings (e.g. AAAI style): learn its heading looks from the
+    text itself. A heading look is bold or caps, bigger than body text, used for short title-like
+    lines that stand apart (space above, or first line of a column), after the paper's first named
+    heading (Abstract, Introduction, ...), so the title and author lines do not count. A look counts
+    if it is used at least twice, or by a named heading other than the abstract (References,
+    Acknowledgments ...). Bigger looks are higher levels: the biggest is level 1, the next level 2.
+    Returns {look: level}. Nothing is hard-coded about any template."""
+    start = None
+    named_styles: set[tuple] = set()
+    for k, ln in enumerate(lines):
+        info = _heading_info(ln.text)
+        if info and not info[0] and (ln.bold or _caps(ln.text)):
+            if start is None:
+                start = k
+            if not ln.text.strip().lower().startswith("abstract"):
+                named_styles.add(_style(ln))
+    if start is None:
+        return {}
+    counts: Counter = Counter()
+    for k in range(start, len(lines)):
+        ln = lines[k]
+        bold, caps, size = _style(ln)
+        if not (bold or caps) or size < body_size + 0.5:
+            continue
+        if _CAPTION.match(ln.text) or not _looks_like_title(ln.text, max_words=12):
+            continue
+        if not spaced_or_top(k):
+            continue
+        counts[(bold, caps, size)] += 1
+    looks = {st for st, n in counts.items() if n >= 2} | {st for st in named_styles if st in counts}
+    if not looks:
+        return {}
+    sizes = sorted({st[2] for st in looks}, reverse=True)
+    return {st: min(sizes.index(st[2]) + 1, 3) for st in looks}
+
+
 def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
                      section_styles: set[tuple[bool, bool, float]] | None = None,
                      spaced: bool = False, last_number: tuple | None = None,
                      level_styles: dict[int, set] | None = None,
                      centered: bool = False, seen_abstract: bool = False,
-                     alone: bool = False, top: bool = False, local: bool = False) -> tuple[str, str, int] | None:
+                     alone: bool = False, top: bool = False, local: bool = False,
+                     inferred_styles: dict[tuple, int] | None = None) -> tuple[str, str, int] | None:
     """A heading is recognised by its numbering or name, plus how it looks:
     bold, bigger than body text, ALL CAPS / small caps, italic (numbered
     subsections only) or set apart by extra space above it. A number must follow
@@ -1255,6 +1293,10 @@ def _is_heading_line(ln: Line, body_size: float, seen_numeric: bool = True,
             return info  # at the top of a column, where space above cannot be seen: the same
                          # look as the paper's other headings of this level
         return None
+    if (inferred_styles and seen_abstract and (spaced or top) and not _CAPTION.match(ln.text)
+            and _looks_like_title(ln.text, max_words=12) and _style(ln) in inferred_styles):
+        # a paper without numbered headings: a heading look learned from the paper itself
+        return "", ln.text.strip(), inferred_styles[_style(ln)]
     if (not centered and (seen_numeric or seen_abstract)
             and _looks_like_title(ln.text, max_words=16)):
         # unnumbered heading in the same style as the paper's numbered headings of some level
@@ -1389,10 +1431,14 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
     # (Lets an unnumbered heading such as "Keywords" before section 1, or a heading of an
     # unusual form such as "3.1 73 Reference Datasets", be matched to that look.)
     scan_last: tuple | None = None
+    scan_digits = False
     for ln0 in lines:
         info0 = _heading_info(ln0.text)
         if not info0 or not info0[0] or not number_fits(info0[0], scan_last, scan_local):
             continue
+        if re.match(r"^[A-Z]", info0[0]) and not scan_digits:
+            continue  # "A Study of ..." before any numbered section is a title, not appendix A
+                      # (the same rule as the main pass below)
         top0 = ln0.max_size or ln0.size
         title0 = info0[1]
         if not (ln0.bold or top0 >= body_size + 1.0 or (_caps(title0) and sum(c.isalpha() for c in title0) >= 4)):
@@ -1405,6 +1451,14 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         level_styles[info0[2]].add(_style(ln0))
         if info0[2] == 1 and re.match(r"^\d", info0[0]):
             section_styles.add(_style(ln0))
+        if re.match(r"^\d", info0[0]):
+            scan_digits = True
+
+    inferred_styles: dict[tuple, int] = {}
+    if not level_styles:
+        def _spaced_or_top(k: int) -> bool:
+            return is_spaced(k) or k == 0 or lines[k - 1].page != lines[k].page or lines[k - 1].col != lines[k].col
+        inferred_styles = infer_unnumbered_styles(lines, body_size, _spaced_or_top)
 
     def is_centered(ln: Line) -> bool:
         k = (ln.page, ln.col)
@@ -1440,7 +1494,8 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
         seen_abstract = any(h.title.lower().startswith("abstract") for h in result.headings)
         return _is_heading_line(line, body_size, seen_numeric, section_styles, is_spaced(k),
                                 last_number, level_styles, is_centered(line), seen_abstract,
-                                alone_on_line(line, k), top_of_column(line, k), local_numbering)
+                                alone_on_line(line, k), top_of_column(line, k), local_numbering,
+                                inferred_styles)
 
     def heading_at(k: int):
         return heading_test(lines[k], k)
@@ -1505,7 +1560,7 @@ def _build_chunks(lines: list[Line], body_size: float, vocab: Vocabulary,
             if text != ln.text:
                 info = _heading_info(text) or (("", text.strip(), 1) if info[0] == ""
                                                and _looks_like_title(text, max_words=20) else info)
-            if (info[0] == "" and _heading_info(text) is None
+            if (info[0] == "" and _heading_info(text) is None and _style(ln) not in inferred_styles
                     and any(is_centered(x) for x in lines[i:j])):
                 # an unnumbered bold block set in the middle of the column (a centred title such as
                 # BERT's appendix title) is not a section heading: keep it as text

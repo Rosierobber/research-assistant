@@ -324,7 +324,7 @@ class FakeCollection:
         for i, d, m in zip(ids, documents, metadatas):
             self.items[i] = (d, m)
 
-    def query(self, query_texts, n_results):
+    def query(self, query_texts, n_results, where=None):
         ids = [i for i in self.ranked if i in self.items][:n_results]
         return {"ids": [ids], "distances": [[0.1 * (n + 1) for n in range(len(ids))]]}
 
@@ -359,3 +359,61 @@ def test_question_on_a_pdf_read_by_the_reader(tmp_path):
         assert ans.text.startswith("The dataset has 1200 labelled images [notes.pdf, p. ")
         page = int(ans.citations[0].split("p. ")[1].rstrip("]"))
         assert page in (1, 2)
+
+
+# ----------------------------------------------------------------------------- review round 1: meaning matches
+def test_meaning_match_has_its_own_limit(library):
+    """A reworded question shares almost no words with its answer: the keyword rule alone would
+    say Not found; a meaning match above min_similarity lets it through."""
+    coll = FakeCollection()
+    target = sentence_id("a" * 64, "We use a weight decay of 0.0001 and a momentum of 0.9.", 0)
+    coll.ranked = [target]
+    q = "How strongly were parameters penalised during optimisation?"
+    hybrid = HybridRetriever([KeywordRetriever(library), VectorRetriever(library, coll)])
+    llm = FakeLLM("The weight decay is 0.0001 [P1].")
+    assert ask(q, KeywordRetriever(library), llm).text == NOT_FOUND           # words alone: not enough
+    ans = ask(q, hybrid, llm, {"min_similarity": 0.85})                        # fake similarity is 0.9
+    assert ans.status == "answered" and ans.citations == ["[resnet.pdf, p. 6]"]
+    assert ask(q, hybrid, FakeLLM("x"), {"min_similarity": 0.95}).text == NOT_FOUND   # below the limit
+
+
+def test_all_found_passages_go_to_the_model_once_one_passes(library):
+    from research_assistant.questions import relevant
+    from research_assistant.retrieval import Passage
+    good = Passage("d", "x.pdf", 1, ["s1"], "unrelated words", similarity=0.9)
+    other = Passage("d", "x.pdf", 2, ["s2"], "the answer is here", similarity=0.3)
+    assert relevant("anything at all?", [good, other], 0.5, 0.6) == [good, other]
+    assert relevant("anything at all?", [other], 0.5, 0.6) == []
+
+
+def test_question_about_something_the_library_never_mentions(library):
+    llm = FakeLLM("should not be used")
+    ans = ask("How many layers does GPT-3 have?", KeywordRetriever(library), llm)
+    assert ans.text == NOT_FOUND and llm.calls == []
+    assert "never mentions GPT-3" in ans.warnings[0]
+
+
+def test_name_like_terms():
+    from research_assistant.retrieval import name_like_terms
+    assert name_like_terms("What BLEU score does the Transformer reach on English-to-Japanese?") == \
+        ["BLEU", "Transformer", "English-to-Japanese"]
+    assert name_like_terms("How many layers does GPT-3 have?") == ["GPT-3"]
+    assert name_like_terms("what is the learning rate") == []
+
+
+def test_rare_words_weigh_more(library):
+    kw = KeywordRetriever(library)
+    w = kw.term_weights(["learning", "momentum", "nowhereword"])
+    assert w["nowhereword"] > w["momentum"] >= w["learning"]
+
+
+def test_real_chromadb_meaning_search(library, tmp_path):
+    """Runs only where ChromaDB and its small embedding model are installed (not on the laptop yet)."""
+    pytest.importorskip("chromadb")
+    from research_assistant.retrieval import open_chroma_collection
+    coll = open_chroma_collection(str(tmp_path / "chroma"))
+    vr = VectorRetriever(library, coll)
+    assert vr.refresh_index() == 8
+    top = vr.search("How hard is it to optimise very deep neural nets?", 3)[0]
+    assert top.file_name == "resnet.pdf" and top.page == 1
+    assert 0.0 < top.similarity <= 1.0 and top.found_by == {"meaning"}

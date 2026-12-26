@@ -14,7 +14,8 @@ pdf:
 questions:                       # Library questions (build step 2)
   top_k: 6                       # passages given to the model
   window_sentences: 1            # neighbour sentences on each side of a match (same page only)
-  min_term_share: 0.5            # best passage must hold this share of the question's words, else "Not found"
+  min_term_share: 0.5            # keyword match: share of the question's words (rare words weigh more)
+  min_similarity: 0.6            # meaning match: cosine similarity needed (tuned on half of 40 questions)
   min_support: 0.6               # share of an answer sentence's words that must be in its cited passage
   quote_passages: 3              # passages shown word for word when no model is used
 
@@ -26,7 +27,7 @@ llm:
   temperature: 0.0
   context_tokens: 4096
 
-vector_search:                   # meaning-based search; needs ChromaDB (not installed yet)
+vector_search:                   # meaning-based search; needs ChromaDB (about 190 MB download, ask first)
   enabled: false
   path: data/chroma
 

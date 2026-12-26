@@ -68,6 +68,7 @@ token*
 
 # Downloaded test material (arXiv PDFs and LaTeX sources)
 eval_data/
+eval_data
 downloads/
 *.tar.gz
 *.tgz

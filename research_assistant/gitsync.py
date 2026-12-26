@@ -52,6 +52,32 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     report_json   TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_sync_repo ON sync_runs(repo_name, run_id);
+
+-- Paper lines that need a look after a results change. A warning stays open, and is shown on
+-- every sync, until the paper line is corrected (checked again at each new commit) or Rabia
+-- dismisses it.
+CREATE TABLE IF NOT EXISTS sync_warnings (
+    warning_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo_name    TEXT NOT NULL,
+    kind         TEXT NOT NULL,            -- old_value: the paper prints a value the CSV no longer has
+                                           -- mention: the line uses a changed result or its chart
+    csv_file     TEXT NOT NULL,
+    row_name     TEXT NOT NULL DEFAULT '',
+    column_name  TEXT NOT NULL DEFAULT '',
+    old_value    TEXT NOT NULL DEFAULT '',
+    new_value    TEXT NOT NULL DEFAULT '',
+    paper_file   TEXT NOT NULL,
+    line_text    TEXT NOT NULL,            -- the line when the warning was made
+    reason       TEXT NOT NULL,
+    first_commit TEXT NOT NULL,
+    last_checked_commit TEXT NOT NULL,
+    current_lines TEXT NOT NULL DEFAULT '[]',   -- [[line number, text], ...] at the last check
+    status       TEXT NOT NULL DEFAULT 'open',  -- open / corrected / dismissed
+    created_at   TEXT NOT NULL,
+    closed_at    TEXT NOT NULL DEFAULT '',
+    close_note   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_warn_repo ON sync_warnings(repo_name, status);
 """
 
 
@@ -297,6 +323,7 @@ class PaperLine:
     line: int               # line number (.tex/.md/.txt) or paragraph number (.docx)
     text: str
     reasons: list[str] = field(default_factory=list)
+    hits: list[dict] = field(default_factory=list)   # the same reasons, structured (kept as warnings)
 
 
 _NUM = re.compile(r"(?<![A-Za-z0-9.])-?\d+(?:,\d{3})*(?:\.\d+)?")
@@ -397,10 +424,11 @@ def affected_lines(reader: RepoReader, commit: str, files: list[str], diffs: lis
     papers = [f for f in files if f.split("/")[0] == "paper" and PurePosixPath(f).suffix.lower() in PAPER_EXT]
     found: dict[tuple[str, int], PaperLine] = {}
 
-    def add(f: str, n: int, text: str, reason: str) -> None:
+    def add(f: str, n: int, text: str, reason: str, hit: dict) -> None:
         pl = found.setdefault((f, n), PaperLine(f, n, text.strip()))
         if reason not in pl.reasons:
             pl.reasons.append(reason)
+            pl.hits.append(hit)
 
     for f in papers:
         try:
@@ -418,17 +446,21 @@ def affected_lines(reader: RepoReader, commit: str, files: list[str], diffs: lis
             for n, text in lines:
                 for nm in sorted(names):
                     if _names_file(nm, text):
-                        add(f, n, text, f"uses {nm} ({d.file} {d.status})")
+                        add(f, n, text, f"uses {nm} ({d.file} {d.status})",
+                            {"kind": "mention", "csv_file": d.file, "reason": f"uses {nm} ({d.file} {d.status})"})
                         break
                 for m in _REF.finditer(text):
                     if m.group(1).strip() in fig_labels:
-                        add(f, n, text, f"refers to the figure {m.group(1).strip()}, the chart of {d.file} ({d.status})")
+                        why = f"refers to the figure {m.group(1).strip()}, the chart of {d.file} ({d.status})"
+                        add(f, n, text, why, {"kind": "mention", "csv_file": d.file, "reason": why})
                 for c in d.cells:
                     how = value_forms_in_line(c.old, text)
                     if how:
                         still = value_forms_in_line(c.new, text)
-                        add(f, n, text, f"prints old value {c.old} of {c.file} [{c.row}, {c.column}] {how}; "
-                                        f"new value {c.new}" + (" (new value also in this line)" if still else ""))
+                        why = (f"prints old value {c.old} of {c.file} [{c.row}, {c.column}] {how}; "
+                               f"new value {c.new}" + (" (new value also in this line)" if still else ""))
+                        add(f, n, text, why, {"kind": "old_value", "csv_file": c.file, "row": c.row,
+                                              "column": c.column, "old": c.old, "new": c.new, "reason": why})
     return sorted(found.values(), key=lambda p: (p.file, p.line))
 
 
@@ -465,6 +497,8 @@ class SyncReport:
     csv_changes: list[CsvDiff] = field(default_factory=list)
     paper_lines: list[PaperLine] = field(default_factory=list)
     other_changes: list[str] = field(default_factory=list)
+    open_warnings: list[dict] = field(default_factory=list)     # every warning still open, old and new
+    closed_warnings: list[dict] = field(default_factory=list)   # closed by this sync (paper corrected)
 
     def render(self) -> str:
         out = [f"[{self.status}] {self.repo_name} branch {self.branch or '?'} commit {self.commit_id or '-'}"]
@@ -497,6 +531,15 @@ class SyncReport:
             out.append("  no paper line prints a changed value or names a changed result")
         if self.other_changes:
             out.append(f"  other changed files: {', '.join(self.other_changes)}")
+        if self.open_warnings:
+            out.append(f"  OPEN WARNINGS ({len(self.open_warnings)}), shown on every sync until the paper is "
+                       "corrected or you dismiss them (sync --dismiss <number>):")
+            for w in self.open_warnings:
+                where = "; ".join(f"line {n}: {t}" for n, t in w["current_lines"]) or w["line_text"]
+                out.append(f"    #{w['warning_id']} {w['paper_file']} {where}")
+                out.append(f"      - {w['reason']} (since commit {w['first_commit'][:12]})")
+        for w in self.closed_warnings:
+            out.append(f"  closed #{w['warning_id']} {w['paper_file']}: {w['close_note']}")
         return "\n".join(out)
 
 
@@ -553,6 +596,10 @@ def sync_repo(store: Store, repo: RepoSettings, cache_dir: Path) -> SyncReport:
                     report.other_changes.append(f"{new_path} ({what})")
             report.paper_lines = affected_lines(reader, commit, files, report.csv_changes,
                                                 report.layout["pairs"])
+        if report.paper_lines:
+            _add_warnings(store, repo.name, commit, report.paper_lines)
+        report.closed_warnings = recheck_warnings(store, reader, repo.name, commit)
+        report.open_warnings = _warning_rows(store, repo.name)
         report.message = " ".join(notes)
     except SyncError as exc:
         report.status = "error"
@@ -566,6 +613,118 @@ def sync_repo(store: Store, repo: RepoSettings, cache_dir: Path) -> SyncReport:
             (repo.name, source_for_record, report.branch, report.commit_id, report.previous_commit, _now(),
              report.status, report.message, json.dumps(asdict(report))))
     return report
+
+
+# --------------------------------------------------------------------------- warnings that stay open
+def _warning_rows(store: Store, repo_name: str, status: str = "open") -> list[dict]:
+    rows = store.conn.execute("SELECT * FROM sync_warnings WHERE repo_name = ? AND status = ? ORDER BY warning_id",
+                              (repo_name, status)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["current_lines"] = json.loads(d["current_lines"])
+        out.append(d)
+    return out
+
+
+def _add_warnings(store: Store, repo_name: str, commit: str, lines: list[PaperLine]) -> None:
+    """Save new warnings; one that is already open (same result cell or same line) is not repeated."""
+    for pl in lines:
+        for h in pl.hits:
+            if h["kind"] == "old_value":
+                same = store.conn.execute(
+                    "SELECT 1 FROM sync_warnings WHERE repo_name=? AND kind='old_value' AND status='open' "
+                    "AND csv_file=? AND row_name=? AND column_name=? AND old_value=? AND paper_file=?",
+                    (repo_name, h["csv_file"], h["row"], h["column"], h["old"], pl.file)).fetchone()
+            else:
+                same = store.conn.execute(
+                    "SELECT 1 FROM sync_warnings WHERE repo_name=? AND kind='mention' AND status='open' "
+                    "AND csv_file=? AND paper_file=? AND line_text=?",
+                    (repo_name, h["csv_file"], pl.file, pl.text)).fetchone()
+            if same:
+                continue
+            store.conn.execute(
+                "INSERT INTO sync_warnings(repo_name, kind, csv_file, row_name, column_name, old_value, new_value, "
+                "paper_file, line_text, reason, first_commit, last_checked_commit, current_lines, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (repo_name, h["kind"], h["csv_file"], h.get("row", ""), h.get("column", ""), h.get("old", ""),
+                 h.get("new", ""), pl.file, pl.text, h["reason"], commit, commit,
+                 json.dumps([[pl.line, pl.text]]), _now()))
+    store.conn.commit()
+
+
+def _csv_value(reader: RepoReader, commit: str, csv_file: str, row: str, column: str) -> str | None:
+    try:
+        header, rows = parse_csv(reader.read(commit, csv_file))
+    except (SyncError, Exception):
+        return None
+    if column not in header:
+        return None
+    keys = _row_keys(rows, header)
+    if row.startswith("row ") and not any(k == row for k in keys):
+        keys = [f"row {i}" for i in range(1, len(rows) + 1)]
+    for k, r in zip(keys, rows):
+        if k == row:
+            i = header.index(column)
+            return r[i].strip() if i < len(r) else ""
+    return None
+
+
+def recheck_warnings(store: Store, reader: RepoReader, repo_name: str, commit: str) -> list[dict]:
+    """Look at every open warning again at `commit`. A warning closes when the paper no longer prints
+    the old value (or, for a mention, when that line was edited or removed), or when the CSV holds the
+    old value again. Returns the warnings closed now."""
+    closed = []
+    files = set(reader.files(commit))
+    cache: dict[str, list[tuple[int, str]]] = {}
+    for w in _warning_rows(store, repo_name):
+        note = ""
+        current: list[list] = []
+        if w["paper_file"] not in files:
+            note = f"{w['paper_file']} is no longer in the repo"
+        else:
+            if w["paper_file"] not in cache:
+                cache[w["paper_file"]] = paper_lines(w["paper_file"], reader.read(commit, w["paper_file"]))
+            lines = cache[w["paper_file"]]
+            if w["kind"] == "old_value":
+                current = [[n, t.strip()] for n, t in lines if value_forms_in_line(w["old_value"], t)]
+                now = _csv_value(reader, commit, w["csv_file"], w["row_name"], w["column_name"])
+                if now is not None and _same_value(now, w["old_value"]):
+                    note = f"{w['csv_file']} [{w['row_name']}, {w['column_name']}] is back to {w['old_value']}"
+                elif not current:
+                    note = f"the paper no longer prints {w['old_value']} (corrected at commit {commit[:12]})"
+            else:
+                current = [[n, t.strip()] for n, t in lines if t.strip() == w["line_text"]]
+                if not current:
+                    note = f"the line was edited or removed at commit {commit[:12]}"
+        if note:
+            store.conn.execute("UPDATE sync_warnings SET status='corrected', closed_at=?, close_note=?, "
+                               "last_checked_commit=?, current_lines='[]' WHERE warning_id=?",
+                               (_now(), note, commit, w["warning_id"]))
+            w.update(status="corrected", close_note=note)
+            closed.append(w)
+        else:
+            store.conn.execute("UPDATE sync_warnings SET last_checked_commit=?, current_lines=? WHERE warning_id=?",
+                               (commit, json.dumps(current), w["warning_id"]))
+    store.conn.commit()
+    return closed
+
+
+def dismiss_warning(store: Store, warning_id: int, note: str = "") -> bool:
+    """Close a warning by hand. Returns False if there is no open warning with that number."""
+    store.conn.executescript(SYNC_SCHEMA)
+    cur = store.conn.execute(
+        "UPDATE sync_warnings SET status='dismissed', closed_at=?, close_note=? WHERE warning_id=? AND status='open'",
+        (_now(), note or "dismissed by you", warning_id))
+    store.conn.commit()
+    return cur.rowcount == 1
+
+
+def open_warnings(store: Store, repo_name: str | None = None) -> list[dict]:
+    store.conn.executescript(SYNC_SCHEMA)
+    names = [repo_name] if repo_name else [r[0] for r in store.conn.execute(
+        "SELECT DISTINCT repo_name FROM sync_warnings WHERE status='open'")]
+    return [w for n in names for w in _warning_rows(store, n)]
 
 
 def repos_from_config(settings: dict[str, Any]) -> list[RepoSettings]:

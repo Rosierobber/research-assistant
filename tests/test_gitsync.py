@@ -309,3 +309,113 @@ def test_result_name_is_matched_as_a_file_name_not_a_word():
     assert not _names_file("accuracy", "the accuracy of all models")
     assert not _names_file("accuracy", "we report accuracy.")
     assert not _names_file("accuracy", "loss-accuracy.csv")
+
+
+# ----------------------------------------------------------------------------- review round 1: warnings stay open
+CSV_A = "model,accuracy\nResNet50,0.941\nVGG16,0.902\n"
+CSV_B = "model,accuracy\nResNet50,0.938\nVGG16,0.902\n"
+TEX_A = "\\section{Results}\nResNet50 reaches 94.1\\% accuracy.\nVGG16 is lower.\n"
+
+
+@pytest.fixture
+def warn_repo(tmp_path):
+    root = tmp_path / "w"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    for d in ("code", "figures"):
+        write(root, f"{d}/.keep", "")
+    write(root, "results/accuracy.csv", CSV_A)
+    write(root, "paper/main.tex", TEX_A)
+    commit(root, "first")
+    return root
+
+
+def _open(rep):
+    return [(w["paper_file"], w["old_value"], w["new_value"]) for w in rep.open_warnings if w["kind"] == "old_value"]
+
+
+def test_warning_stays_open_until_the_paper_is_fixed(warn_repo, tmp_path):
+    root = warn_repo
+    with Store(tmp_path / "l.sqlite") as st:
+        repo = RepoSettings("w", root.as_uri())
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "results/accuracy.csv", CSV_B)                     # 0.941 -> 0.938, paper still 94.1%
+        commit(root, "rerun")
+        r1 = sync_repo(st, repo, tmp_path / "cache")
+        assert _open(r1) == [("paper/main.tex", "0.941", "0.938")]
+        assert r1.open_warnings[0]["current_lines"] == [[2, "ResNet50 reaches 94.1\\% accuracy."]]
+        r2 = sync_repo(st, repo, tmp_path / "cache")                   # sync again, nothing new
+        assert r2.status == "unchanged" and _open(r2) == _open(r1)
+        assert "OPEN WARNINGS (1)" in r2.render()
+        write(root, "code/train.py", "print('x')\n")                   # unrelated commit
+        commit(root, "unrelated")
+        r3 = sync_repo(st, repo, tmp_path / "cache")
+        assert r3.csv_changes == [] and _open(r3) == _open(r1)
+        assert len(st.conn.execute("SELECT * FROM sync_warnings").fetchall()) == 1   # not duplicated
+        write(root, "paper/main.tex", TEX_A.replace("94.1", "93.8"))   # the paper is fixed
+        commit(root, "fix paper")
+        r4 = sync_repo(st, repo, tmp_path / "cache")
+        assert _open(r4) == []
+        assert r4.closed_warnings and "no longer prints 0.941" in r4.closed_warnings[0]["close_note"]
+        r5 = sync_repo(st, repo, tmp_path / "cache")
+        assert r5.open_warnings == [] and r5.closed_warnings == []
+
+
+def test_warning_can_be_dismissed(warn_repo, tmp_path):
+    from research_assistant.gitsync import dismiss_warning
+    root = warn_repo
+    with Store(tmp_path / "l.sqlite") as st:
+        repo = RepoSettings("w", root.as_uri())
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "results/accuracy.csv", CSV_B)
+        commit(root, "rerun")
+        wid = sync_repo(st, repo, tmp_path / "cache").open_warnings[0]["warning_id"]
+        assert dismiss_warning(st, wid)
+        assert not dismiss_warning(st, wid)                            # already closed
+        assert sync_repo(st, repo, tmp_path / "cache").open_warnings == []
+
+
+def test_warning_closes_when_the_csv_goes_back(warn_repo, tmp_path):
+    root = warn_repo
+    with Store(tmp_path / "l.sqlite") as st:
+        repo = RepoSettings("w", root.as_uri())
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "results/accuracy.csv", CSV_B)
+        commit(root, "rerun")
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "results/accuracy.csv", CSV_A)
+        commit(root, "back")
+        rep = sync_repo(st, repo, tmp_path / "cache")
+        assert _open(rep) == [] and "back to 0.941" in rep.closed_warnings[0]["close_note"]
+
+
+def test_warning_survives_lines_moving(warn_repo, tmp_path):
+    root = warn_repo
+    with Store(tmp_path / "l.sqlite") as st:
+        repo = RepoSettings("w", root.as_uri())
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "results/accuracy.csv", CSV_B)
+        commit(root, "rerun")
+        sync_repo(st, repo, tmp_path / "cache")
+        write(root, "paper/main.tex", "\\section{Intro}\nNew text.\n" + TEX_A)   # old value moves to line 4
+        commit(root, "more text")
+        rep = sync_repo(st, repo, tmp_path / "cache")
+        assert rep.open_warnings[0]["current_lines"] == [[4, "ResNet50 reaches 94.1\\% accuracy."]]
+
+
+def test_cli_lists_and_dismisses_warnings(warn_repo, tmp_path, capsys):
+    from research_assistant.cli import main
+    root = warn_repo
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f"database: lib.sqlite\nsync:\n  cache_dir: repos\n  repos:\n    - {{name: w, url: '{root.as_uri()}'}}\n")
+    main(["--config", str(cfg), "sync"])
+    write(root, "results/accuracy.csv", CSV_B)
+    commit(root, "rerun")
+    main(["--config", str(cfg), "sync"])
+    capsys.readouterr()
+    assert main(["--config", str(cfg), "sync", "--warnings"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("#1 [w] paper/main.tex line 2")
+    assert main(["--config", str(cfg), "sync", "--dismiss", "1"]) == 0
+    assert main(["--config", str(cfg), "sync", "--warnings"]) == 0
+    assert "No open warnings." in capsys.readouterr().out

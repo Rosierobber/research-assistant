@@ -16,8 +16,10 @@ HybridRetriever joins the two lists.
 """
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Protocol
 
@@ -80,6 +82,9 @@ class Passage:
     terms_matched: list[str] = field(default_factory=list)
     layout_uncertain: bool = False
     label: str = ""        # "[file, p. X]", set by label_passages()
+    similarity: float | None = None   # meaning search only: cosine similarity of the best sentence (0-1)
+    term_share: float | None = None   # share of the question's words in this passage, rare words weigh more
+    found_by: set[str] = field(default_factory=set)   # "keyword" and/or "meaning"
 
 
 class Retriever(Protocol):
@@ -126,8 +131,11 @@ def window(store: Store, sentence_id: str, size: int) -> tuple[sqlite3.Row, list
 
 
 def build_passages(store: Store, hits: list[tuple[str, float]], terms: list[str], size: int,
-                   names: dict[str, str]) -> list[Passage]:
-    """Turn sentence hits (best first) into passages, merging hits whose windows overlap."""
+                   names: dict[str, str], similarities: dict[str, float] | None = None,
+                   found_by: str = "keyword") -> list[Passage]:
+    """Turn sentence hits (best first) into passages, merging hits whose windows overlap.
+    `similarities` (meaning search) gives each hit sentence's cosine similarity to the question."""
+    sims = similarities or {}
     passages: list[Passage] = []
     seen_sentences: dict[str, Passage] = {}
     for sid, score in hits:
@@ -144,11 +152,14 @@ def build_passages(store: Store, hits: list[tuple[str, float]], terms: list[str]
                             key=lambda s: store.conn.execute(
                                 "SELECT sent_index FROM sentences WHERE sentence_id = ?", (s,)).fetchone()[0])
             overlap.sentence_ids = merged
+            if sid in sims:
+                overlap.similarity = max(overlap.similarity or 0.0, sims[sid])
             for r in rows:
                 seen_sentences[r["sentence_id"]] = overlap
             continue
         p = Passage(doc_id=hit["doc_id"], file_name=names[hit["doc_id"]], page=hit["page"],
-                    sentence_ids=[r["sentence_id"] for r in rows], text="", score=score)
+                    sentence_ids=[r["sentence_id"] for r in rows], text="", score=score,
+                    similarity=sims.get(sid), found_by={found_by})
         passages.append(p)
         for r in rows:
             seen_sentences[r["sentence_id"]] = p
@@ -162,6 +173,28 @@ def build_passages(store: Store, hits: list[tuple[str, float]], terms: list[str]
         p.terms_matched = [t for t in terms if term_in_text(t, p.text)]
         p.layout_uncertain = (p.doc_id, p.page) in unsure
     return passages
+
+
+_NAME_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[-.][A-Za-z0-9]+)*")
+
+
+def name_like_terms(question: str) -> list[str]:
+    """Words in a question that name a specific thing: they hold a digit (GPT-3, Places365, T5),
+    a capital after the first letter (LoRA, YOLOv3, BLEU), or start with a capital but are not the
+    first word (Japanese, AlphaGo). Plain words are not names."""
+    out = []
+    tokens = _NAME_TOKEN.findall(question)
+    for k, tok in enumerate(tokens):
+        core = tok.strip(".")
+        if len(core) < 2 or core.lower() in STOPWORDS:
+            continue
+        has_digit = any(c.isdigit() for c in core) and any(c.isalpha() for c in core)
+        inner_cap = any(c.isupper() for c in core[1:])
+        capitalised = core[0].isupper() and k > 0
+        if has_digit or inner_cap or capitalised:
+            if core not in out:
+                out.append(core)
+    return out
 
 
 # --------------------------------------------------------------------------- keyword search
@@ -195,6 +228,30 @@ class KeywordRetriever:
                              [(r["sentence_id"],) for r in rows])
         return len(rows)
 
+    def _sentence_count(self, term: str) -> int:
+        t = join_hyphens(term).replace('"', "")
+        if not t.strip():
+            return 0
+        row = self.store.conn.execute(
+            "SELECT count(*) FROM sentence_fts WHERE sentence_fts MATCH ?", ['"' + t + '"']).fetchone()
+        return int(row[0])
+
+    def term_weights(self, terms: list[str]) -> dict[str, float]:
+        """Rare words weigh more (inverse document frequency over all sentences in the Library).
+        A word the Library never uses gets the highest weight."""
+        self.refresh_index()
+        n = self.store.conn.execute("SELECT count(*) FROM sentence_fts_done").fetchone()[0]
+        return {t: math.log((n + 1) / (self._sentence_count(t) + 1)) + 1.0 for t in terms}
+
+    def missing_names(self, question: str) -> list[str]:
+        """Names in the question (GPT-3, LoRA, Japanese) that occur nowhere in the Library, neither
+        in its text nor in a file name. A question about something the Library never mentions
+        cannot be answered from it."""
+        self.refresh_index()
+        files = [compact(Path(n).stem) for n in current_documents(self.store).values()]
+        return [t for t in name_like_terms(question)
+                if self._sentence_count(t) == 0 and not any(compact(t) and compact(t) in f for f in files)]
+
     def search(self, question: str, k: int) -> list[Passage]:
         self.refresh_index()
         terms = query_terms(question)
@@ -212,8 +269,15 @@ class KeywordRetriever:
             [match, *names.keys(), self.max_hits]).fetchall()
         hits = [(r["sentence_id"], -float(r["rank"])) for r in rows]   # bm25: lower is better
         passages = build_passages(self.store, hits, terms, self.window_sentences, names)
-        # passages that cover more of the question's words come first, then BM25
-        passages.sort(key=lambda p: (-len(p.terms_matched), -p.score))
+        weights = self.term_weights(terms)
+        total = sum(weights.values()) or 1.0
+        for p in passages:
+            # a word of the question that names the file ("resnet" for resnet.pdf) counts as found
+            stem = compact(Path(p.file_name).stem)
+            p.terms_matched += [t for t in terms if t not in p.terms_matched and len(t) >= 3 and compact(t) in stem]
+            p.term_share = sum(weights[t] for t in p.terms_matched) / total
+        # passages that cover more of the question's (rare) words come first, then BM25
+        passages.sort(key=lambda p: (-(p.term_share or 0.0), -p.score))
         return passages[:k]
 
 
@@ -254,11 +318,16 @@ class VectorRetriever:
         names = current_documents(self.store)
         if not names or not question.strip():
             return []
-        res = self.collection.query(query_texts=[question], n_results=max(k * 4, 10))
+        res = self.collection.query(query_texts=[question], n_results=max(k * 4, 10),
+                                    where={"doc_id": {"$in": list(names)}})
         ids = (res.get("ids") or [[]])[0]
         dists = (res.get("distances") or [[None] * len(ids)])[0]
-        hits = [(sid, -(d if d is not None else i)) for i, (sid, d) in enumerate(zip(ids, dists))]
-        passages = build_passages(self.store, hits, query_terms(question), self.window_sentences, names)
+        # the collection uses cosine distance (1 - cosine similarity)
+        sims = {sid: max(0.0, 1.0 - float(d)) for sid, d in zip(ids, dists) if d is not None}
+        hits = [(sid, sims.get(sid, 0.0)) for sid in ids]
+        passages = build_passages(self.store, hits, query_terms(question), self.window_sentences, names,
+                                  similarities=sims, found_by="meaning")
+        passages.sort(key=lambda p: -(p.similarity or 0.0))
         return passages[:k]
 
 
@@ -269,8 +338,10 @@ def open_chroma_collection(path: str, name: str = "library_sentences") -> Any:
     except ImportError as exc:  # pragma: no cover - depends on the machine
         raise RuntimeError("Meaning search needs ChromaDB, which is not installed. "
                            "Set vector_search.enabled: false in config.yaml, or install it after approval.") from exc
-    client = chromadb.PersistentClient(path=path)
-    return client.get_or_create_collection(name)
+    from chromadb.config import Settings  # type: ignore
+    client = chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
+    # cosine distance, so 1 - distance is the cosine similarity used by questions.min_similarity
+    return client.get_or_create_collection(name, metadata={"hnsw:space": "cosine"})
 
 
 class HybridRetriever:
@@ -280,6 +351,12 @@ class HybridRetriever:
         self.retrievers = retrievers
         self.rrf_k = rrf_k
 
+    def missing_names(self, question: str) -> list[str]:
+        for r in self.retrievers:
+            if hasattr(r, "missing_names"):
+                return r.missing_names(question)
+        return []
+
     def search(self, question: str, k: int) -> list[Passage]:
         scores: dict[tuple, float] = {}
         best: dict[tuple, Passage] = {}
@@ -287,8 +364,17 @@ class HybridRetriever:
             for rank, p in enumerate(r.search(question, k * 2)):
                 key = (p.doc_id, p.page, p.sentence_ids[0] if p.sentence_ids else "")
                 scores[key] = scores.get(key, 0.0) + 1.0 / (self.rrf_k + rank + 1)
-                if key not in best or len(p.terms_matched) > len(best[key].terms_matched):
+                if key not in best:
                     best[key] = p
+                else:
+                    b = best[key]
+                    if len(p.terms_matched) > len(b.terms_matched):
+                        b.terms_matched = p.terms_matched
+                    if p.similarity is not None:
+                        b.similarity = max(b.similarity or 0.0, p.similarity)
+                    if p.term_share is not None:
+                        b.term_share = max(b.term_share or 0.0, p.term_share)
+                    b.found_by |= p.found_by
         order = sorted(scores, key=lambda key: -scores[key])
         out = []
         for key in order[:k]:

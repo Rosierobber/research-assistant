@@ -1,7 +1,7 @@
 """Scores on the three arXiv papers, using their LaTeX source as the answer key.
 
 Skipped unless the papers are in eval_data/ (python -m eval.arxiv_eval --download).
-The thresholds below are first guesses and have NOT yet been run on the real papers.
+Thresholds unchanged since step 1. A paper with no LaTeX key gets the reader checks only.
 """
 from pathlib import Path
 
@@ -30,8 +30,10 @@ def test_arxiv_paper(aid):
     assert rep["mixed_column_text"] == 0, rep["mixed_column_examples"]
     if rep["key_problem"]:
         # no LaTeX answer key (e.g. 1412.6980): only reader checks are possible
+        # no LaTeX answer key (e.g. 1412.6980): the reader checks above and below are the whole test
         assert len(rep["headings_found"]) > 0 and rep["front_matter_chunks"] < rep["chunks"]
-        pytest.skip(f"{PAPERS[aid]}: no usable LaTeX key ({rep['key_problem']}); reader checks passed")
+        assert _rate(rep["page_mapping_accuracy"]) >= 0.98
+        return
     assert _rate(rep["heading_recall"]) >= 0.9
     assert _rate(rep["paragraph_coverage"]) >= 0.8
     assert _rate(rep["reading_order_adjacent"]) >= 0.95
