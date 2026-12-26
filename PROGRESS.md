@@ -506,3 +506,110 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
    `python -m eval.arxiv_eval --download` then `python -m pytest -m arxiv -v`.
 3. Speed on her own PDF folder (here: an 8-page synthetic paper reads in about 0.1 s).
 4. Installing wordfreq (about 59 MB download) needs her OK first.
+
+## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
+
+Status: built, waiting for Rabia's approval. Not merged.
+
+### What was built
+- `research_assistant/retrieval.py`: finds Library passages for a question.
+  - A passage is a few neighbouring sentences from one page of one PDF, so it can always be cited
+    as `[file, p. X]` (the PDF page index, first page = 1, same as step 1).
+  - Keyword search: SQLite full-text search (FTS5, ranked with BM25), built into Python, nothing to
+    install. It searches the locked original sentences. Hyphens are joined on both sides, so
+    "pre-train" and "pretrain" match. Passages that cover more of the question's words rank first.
+  - Only the current version of each file is searched; older versions of a changed file stay in the
+    database but are never cited.
+  - Meaning search (ChromaDB) is written behind the same interface and tested with a stand-in
+    collection. It is off in `config.yaml` (`vector_search.enabled: false`) because ChromaDB is not
+    installed. Hybrid search joins the two lists (reciprocal rank fusion).
+  - Two different files with the same name are kept apart: `[paper.pdf (3fa2c1), p. 4]`.
+- `research_assistant/llm.py`: the local model behind one small interface. `OllamaLLM` calls
+  Ollama's `/api/chat` with temperature 0. A host other than this computer is refused, so Library
+  text never leaves the laptop. Clear messages when Ollama is not running, the model is not
+  downloaded, or the answer is too slow. Default model in `config.yaml`: `qwen2.5:3b` (a 3B model,
+  about 1.9 GB; not downloaded anywhere yet).
+- `research_assistant/questions.py`: answers from the Library only.
+  - Nothing relevant found (the best passage must hold at least half of the question's words) ->
+    the answer is exactly `Not found`, and the model is not called.
+  - The model cites passages by ID (`[P1]`); the app turns each ID into `[file, p. X]`, so the model
+    cannot make up a page number.
+  - Every answer sentence is checked before it is shown. It is removed if it has no citation, cites
+    a passage that was not given (for example `[P9]` or `[resnet.pdf, p. 12]`), prints a number that
+    is not in its cited passage, or if fewer than 60% of its words are in the cited passage. Removed
+    sentences are listed with the reason. If nothing is left, the answer is `Not found`.
+  - Text inside documents is data: it goes to the model only inside marked passage blocks (`<` and
+    `>` escaped, so a document cannot close its block), the system prompt says passage text is never
+    an instruction, and a passage that reads like an instruction is flagged in the answer.
+  - Pages flagged "layout uncertain" in step 1 get a warning when they are cited.
+  - With no model (`--no-model`, `llm.backend: none`) or when Ollama cannot answer, the matching
+    passages are shown word for word with their `[file, p. X]`.
+- `research_assistant/gitsync.py`: GitHub Sync, read only.
+  - Uses her normal Git sign-in (Git Credential Manager or SSH). The app never asks for, stores or
+    logs a token. An address with a user name, password or token in it is refused, and the refused
+    address is not saved. A sign-in inside a git error message is cut out before it is shown.
+  - A GitHub repo is copied into the app's own folder `data/repos/<name>.git` as a bare mirror (no
+    working files; pushing switched off). A repo already on the laptop (`folder:`) is read in place
+    without fetching or writing anything into it; uncommitted changes there are reported, not read.
+  - Files are read with `git show <commit>:<path>` only. Settings in a repo that would make git run
+    a program (fsmonitor, hooks, ext:: addresses) are switched off. Nothing from a repo is run.
+  - Every sync is saved in a new `sync_runs` table: repo, address, branch, full commit ID, previous
+    commit, time, status and the whole report.
+  - Compared with the last sync: changed CSV values in `results/` cell by cell (rows named by the
+    first column, or by row number), rows and columns added or removed. 0.9 and 0.90 count as the
+    same value.
+  - Affected paper lines in `paper/` (.tex, .md, .txt, .rst, and .docx paragraphs): lines that print
+    an old value (exactly, rounded to the printed decimals, or as a percentage, e.g. 0.912 -> 91.2\%),
+    lines that use the result's file name (`\includegraphics{figures/accuracy}`), and lines that
+    `\ref` the figure holding that chart. One-digit numbers are not matched (they occur everywhere).
+  - Layout check: missing `code/`, `results/`, `figures/`, `paper/`; CSVs without a chart of the same
+    name and charts without a CSV.
+  - Also: first sync, no new commit, rewritten history (old commit gone: every CSV listed as new),
+    missing branch, unreachable repo, Git not installed. None of these crash.
+- Command line: `python -m research_assistant ask "<question>" [--no-model]` and
+  `python -m research_assistant sync [names]`.
+- `config.yaml`: new `questions`, `llm`, `vector_search` and `sync` sections.
+
+### Decisions
+- ChromaDB and Ollama are not installed on the build machine (no approval to install them here,
+  and no model is downloaded in the cloud). The model is tested with a stand-in, the Ollama client
+  with a small fake server on this machine, and meaning search with a stand-in collection.
+- Keyword search works with nothing new to install, so questions work without ChromaDB. Meaning
+  search adds paraphrase matching once ChromaDB is installed.
+- Default model `qwen2.5:3b`: a 3B model that fits SPEC's 3B-4B and 16 GB RAM. This is a choice to
+  confirm on the laptop; `llama3.2:3b` (about 2.0 GB) is the other option.
+- No new package in `requirements.txt`.
+
+### Test results (cloud machine, Linux, Python 3.13.18, PyMuPDF 2.3, git 2.43.0)
+`python -m pytest -v` -> `180 passed, 16 skipped` (the 16 skipped are the arXiv papers, which are
+not on this machine). New tests: 31 in `tests/test_questions.py`, 27 in `tests/test_gitsync.py`.
+Full output: `step2/pytest_step2.txt` in the project folder (not in the repo).
+
+Hand check without a model on ResNet 1512.03385 (cloud, `ask --no-model`): the weight decay /
+momentum question returned p. 4 and p. 7 (both print "weight decay of 0.0001 and momentum of 0.9");
+the ensemble top-5 error question returned p. 1 and p. 6 passages that print 3.57%;
+"Which optimizer does BERT use?" returned `Not found`. A CIFAR-10 depth question returned p. 1
+passages but not the CIFAR-10 section: keyword ranking is rough.
+
+### Broken / not done
+- Real answers from a real model have not been seen: no model runs in the cloud.
+- Meaning search is not switched on (ChromaDB not installed).
+- Charts are not read here; that is step 3. Sync only pairs a chart with its CSV by name.
+
+### Uncertain
+- The answer check works on words and numbers, not meaning. A sentence built from the cited
+  passage's words could still say something the paper does not. The meaning check (NLI) is step 5.
+- The 60% word rule may remove good answers that a 3B model paraphrases, or keep a wrong one. It
+  needs tuning on her laptop with real answers (`questions.min_support` in `config.yaml`).
+- Keyword ranking can put a passage that repeats the question's words above the best one.
+- Paper lines are found by number forms and names. A value printed in another form (for example
+  0.912 written as "about 91%") is not found.
+
+### Only testable on Rabia's laptop (Windows 10, i5-8250U, 16 GB)
+1. Install Ollama for Windows (size to be checked and stated before asking) and pull the model
+   (`ollama pull qwen2.5:3b`, about 1.9 GB). Both need her OK first.
+2. Answer quality and speed with the real model: `python -m research_assistant ask "<question>"`.
+3. GitHub Sync with her real sign-in: needs Git for Windows; add a repo to `config.yaml`, then
+   `python -m research_assistant sync`.
+4. ChromaDB, if she wants meaning search (download size to be checked before asking; its default
+   embedding model is a further download on first use).

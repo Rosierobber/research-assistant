@@ -10,3 +10,28 @@ pdf:
   scanned_min_image_cover: 0.4   # ...and images covering this share of the page = scanned
   two_column_min_share: 0.5      # share of a page's text in half-width lines for two columns
   max_chunk_chars: 3000          # long sections are split at paragraph breaks (same section)
+
+questions:                       # Library questions (build step 2)
+  top_k: 6                       # passages given to the model
+  window_sentences: 1            # neighbour sentences on each side of a match (same page only)
+  min_term_share: 0.5            # best passage must hold this share of the question's words, else "Not found"
+  min_support: 0.6               # share of an answer sentence's words that must be in its cited passage
+  quote_passages: 3              # passages shown word for word when no model is used
+
+llm:
+  backend: ollama                # ollama, or none (show matching passages only, no model)
+  host: http://127.0.0.1:11434   # must be this computer; other hosts are refused
+  model: qwen2.5:3b              # 3B model, about 1.9 GB download (ask before pulling)
+  timeout_seconds: 180
+  temperature: 0.0
+  context_tokens: 4096
+
+vector_search:                   # meaning-based search; needs ChromaDB (not installed yet)
+  enabled: false
+  path: data/chroma
+
+sync:                            # GitHub Sync, read only, uses your normal Git sign-in
+  cache_dir: data/repos          # the app's own read-only copies (bare mirrors)
+  repos: []                      # e.g. - {name: tgb-paper, url: https://github.com/<user>/<paper-repo>.git}
+                                 #      - {name: local-paper, folder: "C:/path/to/paper-repo"}
+                                 # never put a token in the address

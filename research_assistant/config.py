@@ -19,6 +19,29 @@ DEFAULTS: dict[str, Any] = {
         "two_column_min_share": 0.5,
         "max_chunk_chars": 3000,
     },
+    "questions": {
+        "top_k": 6,
+        "window_sentences": 1,
+        "min_term_share": 0.5,
+        "min_support": 0.6,
+        "quote_passages": 3,
+    },
+    "llm": {
+        "backend": "ollama",
+        "host": "http://127.0.0.1:11434",
+        "model": "qwen2.5:3b",
+        "timeout_seconds": 180,
+        "temperature": 0.0,
+        "context_tokens": 4096,
+    },
+    "vector_search": {
+        "enabled": False,
+        "path": "data/chroma",
+    },
+    "sync": {
+        "cache_dir": "data/repos",
+        "repos": [],
+    },
 }
 
 
@@ -28,6 +51,15 @@ class Config:
     library_folders: list[Path]
     pdf: dict[str, Any] = field(default_factory=dict)
     base_dir: Path = Path(".")
+    questions: dict[str, Any] = field(default_factory=dict)
+    llm: dict[str, Any] = field(default_factory=dict)
+    vector_search: dict[str, Any] = field(default_factory=dict)
+    sync: dict[str, Any] = field(default_factory=dict)
+
+    def path(self, value: str | Path) -> Path:
+        """A path from config.yaml, relative to the folder of config.yaml."""
+        p = Path(value)
+        return p if p.is_absolute() else self.base_dir / p
 
 
 def _merge(base: dict, extra: dict) -> dict:
@@ -55,4 +87,6 @@ def load_config(path: str | Path | None = None) -> Config:
     if not db.is_absolute():
         db = base_dir / db
     folders = [Path(f) for f in merged.get("library_folders") or []]
-    return Config(database=db, library_folders=folders, pdf=merged["pdf"], base_dir=base_dir)
+    return Config(database=db, library_folders=folders, pdf=merged["pdf"], base_dir=base_dir,
+                  questions=merged["questions"], llm=merged["llm"],
+                  vector_search=merged["vector_search"], sync=merged["sync"])
