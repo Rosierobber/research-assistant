@@ -1,0 +1,6 @@
+# Installed by LAPTOP_TEST.bat into .venv in this folder only (after you press Y).
+pymupdf==2.3
+pyyaml>=6.0
+wordfreq==3.1.1
+chromadb==1.5.9
+tokenizers<1.0

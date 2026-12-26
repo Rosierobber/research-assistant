@@ -331,8 +331,10 @@ class VectorRetriever:
         return passages[:k]
 
 
-def open_chroma_collection(path: str, name: str = "library_sentences") -> Any:
-    """Open (or make) the ChromaDB store on disk. Needs chromadb installed (ask Rabia first)."""
+def open_chroma_collection(path: str, name: str = "library_sentences", model_dir: str | None = None) -> Any:
+    """Open (or make) the ChromaDB store on disk. Needs chromadb installed (ask Rabia first).
+    `model_dir`: keep ChromaDB's small embedding model in this folder instead of the user's
+    home folder (the laptop test keeps everything inside its own folder)."""
     try:
         import chromadb  # type: ignore
     except ImportError as exc:  # pragma: no cover - depends on the machine
@@ -340,8 +342,16 @@ def open_chroma_collection(path: str, name: str = "library_sentences") -> Any:
                            "Set vector_search.enabled: false in config.yaml, or install it after approval.") from exc
     from chromadb.config import Settings  # type: ignore
     client = chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
+    kwargs: dict = {}
+    if model_dir:
+        from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import ONNXMiniLM_L6_V2  # type: ignore
+
+        class _LocalMiniLM(ONNXMiniLM_L6_V2):
+            DOWNLOAD_PATH = Path(model_dir) / ONNXMiniLM_L6_V2.MODEL_NAME
+
+        kwargs["embedding_function"] = _LocalMiniLM()
     # cosine distance, so 1 - distance is the cosine similarity used by questions.min_similarity
-    return client.get_or_create_collection(name, metadata={"hnsw:space": "cosine"})
+    return client.get_or_create_collection(name, metadata={"hnsw:space": "cosine"}, **kwargs)
 
 
 class HybridRetriever:

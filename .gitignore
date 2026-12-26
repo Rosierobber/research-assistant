@@ -93,3 +93,7 @@ build/
 dist/
 .coverage
 htmlcov/
+
+# Laptop test (LAPTOP_TEST.bat): downloaded papers, search data and results stay on the laptop
+laptop_test_data/
+laptop_test_result.txt

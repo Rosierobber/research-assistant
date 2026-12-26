@@ -38,3 +38,9 @@ old value or use the changed result. It never changes your files.
 
 A paper line that still prints an old value stays as an open warning on every sync until the paper is
 corrected. `sync --warnings` lists them; `sync --dismiss <number>` closes one by hand.
+
+## Laptop test (Windows)
+Double-click `LAPTOP_TEST.bat`. It checks Python 3.11, Git and Ollama, shows what it will download
+(about 2.2 GB) and asks Y or N first, then asks 20 questions with the real model and writes
+`laptop_test_result.txt`. Run it again to continue where it stopped. It works only inside this folder
+(the language model itself is kept by Ollama in its own model folder).

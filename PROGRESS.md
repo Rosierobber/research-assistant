@@ -509,7 +509,28 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
 
 ## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
 
-Status: review round 2 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
+Status: approved by Rabia and merged into main on 2026-12-26 (PR #2, head 07440f6, merge commit fa0ae1a).
+
+### Step 2 summary at approval (scores and known gaps)
+Tests: Python 3.11.18, all 21 arXiv papers: `219 passed`, 0 skipped.
+Library questions (no model on the build machine; scores say whether the passages given to the model
+hold the answer). Settings: top_k 10, min_term_share 0.5, min_similarity 0.6, 4096-token window.
+- Old 40 questions (round 1 set, used to choose the settings): reworded 14/20 right, 2 wrong "Not found",
+  4 wrong answer; not in the papers 13/20 right "Not found", 7 wrong answer.
+- Held-out 40 questions (round 2, run once with frozen settings): reworded 13/20 right, 6 wrong
+  "Not found", 1 wrong answer; not in the papers 12/20 right "Not found", 8 wrong answer.
+- Headings: Double DQN 18/18 after the round 1 fix; the other 20 papers unchanged.
+- GitHub Sync: read only, commit IDs recorded, changed CSV values and paper lines shown, warnings stay
+  open until the paper is corrected or dismissed.
+Known gaps:
+- Not-in-the-papers questions reach the model too often (8 of 20 held-out). Whether the real model then
+  says "Not found" is untested: LAPTOP_TEST.bat checks this on the laptop.
+- Reworded questions: the small embedding model misses some (6 of 20 held-out got "Not found").
+- The answer check compares words and numbers, not meaning (meaning check is build step 5).
+- Real answer quality, speed and memory with qwen2.5:3b: laptop only (LAPTOP_TEST.bat).
+- Paper lines are found by number forms and names; a value written another way ("about 91%") is missed.
+- From step 1: table text can land inside sentences (3 places in the unseen papers); 5 uncertain hyphen
+  repairs; GAN heading score 11/12 is an answer-key problem.
 
 ### What was built
 - `research_assistant/retrieval.py`: finds Library passages for a question.
@@ -735,3 +756,30 @@ does the Transformer reach on English-to-Japanese translation?").
 
 **4. Tests on Python 3.11.** Python 3.11.18, all 21 arXiv papers: `python -m pytest -v` -> **`219 passed`,
 0 skipped**. Output: `step2/round2/pytest_py311.txt`; also `topk_old40.*` and `heldout_frozen.*`.
+
+## Laptop test (after step 2): LAPTOP_TEST.bat
+
+One file Rabia double-clicks on Windows. It runs the step 2 questions with the real model on her laptop.
+1. Shows what it downloads and the total (about 2.2 GB to download, about 2.7 GB on disk: Python packages
+   about 225 MB, ChromaDB's small search model 83 MB, qwen2.5:3b 1.9 GB, 8 papers 11 MB) and asks Y or N
+   before installing anything. Nothing is installed on N.
+2. Checks Python 3.11, Git and Ollama; if one is missing it shows the official page (python.org,
+   git-scm.com, ollama.com) and stops.
+3. Makes `.venv` in its own folder and installs `laptop_test/requirements-laptop.txt` there
+   (pip without cache), then `ollama pull qwen2.5:3b`.
+4-6. `python -m eval.laptop_test`: downloads the 8 papers from arxiv.org into `laptop_test_data/papers`,
+   reads and indexes them (ChromaDB's model kept in `laptop_test_data/embedding_model`, not in the home
+   folder), asks 10 questions whose answer is in the papers and 10 whose answer is not (from the round 2
+   held-out set, including the 7 that reached the model in the cloud), and writes
+   `laptop_test_result.txt`: each question, full answer, source pages, right or wrong, time, app memory
+   and model memory (from Ollama's /api/ps).
+7. Run again: papers already downloaded, papers already read and questions already answered are kept
+   (answers are saved one by one in `laptop_test_data/answers.jsonl`). It works only inside its own
+   folder; the one exception is the language model, which Ollama keeps in its own model folder.
+
+Tested on the build machine (Linux), not on Windows: the Python part end to end with a stand-in Ollama
+server (real arXiv downloads, real reading and ChromaDB indexing, 20 questions, result file, then a second
+run that kept everything: about 3.5 min the first time, 2 s the second), plus `tests/test_laptop_test.py`
+(13 tests: resume, cut-off answer file, result file, stays in its folder, Ollama checks, and checks on the
+.bat text: Windows line ends, only the three official links, Y/N before any install, no delete or move
+commands). **The .bat file itself has not been run on Windows.** The stand-in model's scores mean nothing.
