@@ -17,3 +17,24 @@ python -m pytest
 python -m research_assistant read "C:\path\to\papers"
 ```
 The database goes to `data/library.sqlite` (set in `config.yaml`). PDFs are only read, never changed.
+
+## Ask the Library (step 2)
+```
+python -m research_assistant ask "What weight decay does ResNet use?"
+python -m research_assistant ask --no-model "What weight decay does ResNet use?"
+```
+Every answer sentence ends with `[file, p. X]` (PDF page index, first page = 1). If the Library has
+nothing that fits, the answer is `Not found`. `--no-model` (or `llm: backend: none`) shows the matching
+passages word for word. The model runs only on this computer through Ollama.
+
+## GitHub Sync (step 2, read only)
+List paper repos in `config.yaml` under `sync: repos:` (plain address, never a token), then:
+```
+python -m research_assistant sync
+```
+Git uses your normal sign-in. The app keeps its own read-only copy in `data/repos/`, records the
+commit ID, and shows changed CSV values in `results/` and the paper lines in `paper/` that print an
+old value or use the changed result. It never changes your files.
+
+A paper line that still prints an old value stays as an open warning on every sync until the paper is
+corrected. `sync --warnings` lists them; `sync --dismiss <number>` closes one by hand.

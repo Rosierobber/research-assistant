@@ -3,3 +3,7 @@ pymupdf>=1.24
 pyyaml>=6.0
 wordfreq>=3.0     # offline English word list for hyphen repair (about 59 MB download with its helpers; ask before installing)
 pytest>=8.0
+# Meaning search (optional, step 2): not needed for keyword search. Ask before installing.
+# About 190 MB download and 550 MB on disk with its small embedding model (measured on Linux).
+# chromadb==1.5.9
+# tokenizers<1.0    # tokenizers 1.0 breaks chromadb 1.5.9's default embedding model

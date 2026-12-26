@@ -1,4 +1,4 @@
-"""Command line: python -m research_assistant read <files or folders>"""
+"""Command line: python -m research_assistant read | ask | sync"""
 from __future__ import annotations
 
 import argparse
@@ -18,9 +18,20 @@ def main(argv: list[str] | None = None) -> int:
     rd = sub.add_parser("read", help="read PDFs into the Library")
     rd.add_argument("paths", nargs="*", help="PDF files or folders (default: library_folders in config)")
     rd.add_argument("--force", action="store_true", help="read again even if the file has not changed")
+    ak = sub.add_parser("ask", help="answer a question from the Library, with [file, p. X]")
+    ak.add_argument("question", help="the question, in quotes")
+    ak.add_argument("--no-model", action="store_true", help="show matching passages only, without the model")
+    sy = sub.add_parser("sync", help="read paper repos from GitHub (read only)")
+    sy.add_argument("names", nargs="*", help="repo names from config.yaml (default: all)")
+    sy.add_argument("--dismiss", type=int, metavar="NUMBER", help="close an open warning by its number")
+    sy.add_argument("--warnings", action="store_true", help="list open warnings without syncing")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
+    if args.command == "ask":
+        return _ask(cfg, args.question, args.no_model)
+    if args.command == "sync":
+        return _sync(cfg, args.names, args.dismiss, args.warnings)
     if args.command == "read":
         paths = args.paths or [str(f) for f in cfg.library_folders]
         if not paths:
@@ -37,6 +48,65 @@ def main(argv: list[str] | None = None) -> int:
         print("Summary: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
         print(f"Database: {Path(cfg.database)}")
     return 0
+
+
+def _ask(cfg, question: str, no_model: bool) -> int:
+    from .llm import make_llm
+    from .questions import ask
+    from .retrieval import HybridRetriever, KeywordRetriever, VectorRetriever, open_chroma_collection
+
+    with Store(cfg.database) as store:
+        qs = cfg.questions
+        retriever = KeywordRetriever(store, window_sentences=int(qs.get("window_sentences", 1)))
+        if cfg.vector_search.get("enabled"):
+            coll = open_chroma_collection(str(cfg.path(cfg.vector_search.get("path", "data/chroma"))))
+            retriever = HybridRetriever([retriever, VectorRetriever(store, coll, int(qs.get("window_sentences", 1)))])
+        llm = None if no_model else make_llm(cfg.llm)
+        settings = dict(qs, context_tokens=int(cfg.llm.get("context_tokens", 4096)))
+        answer = ask(question, retriever, llm, settings)
+    print(answer.render())
+    return 0
+
+
+def _sync(cfg, names: list[str], dismiss: int | None = None, list_only: bool = False) -> int:
+    from .gitsync import SyncError, dismiss_warning, open_warnings, repos_from_config, sync_repo
+
+    if dismiss is not None:
+        with Store(cfg.database) as store:
+            ok = dismiss_warning(store, dismiss)
+        print(f"Warning #{dismiss} dismissed." if ok else f"No open warning #{dismiss}.")
+        return 0 if ok else 2
+    if list_only:
+        with Store(cfg.database) as store:
+            ws = open_warnings(store)
+        if not ws:
+            print("No open warnings.")
+        for w in ws:
+            where = "; ".join(f"line {n}: {t}" for n, t in w["current_lines"]) or w["line_text"]
+            print(f"#{w['warning_id']} [{w['repo_name']}] {w['paper_file']} {where}\n  - {w['reason']}")
+        return 0
+
+    try:
+        repos = repos_from_config(cfg.sync)
+    except SyncError as exc:
+        print(exc)
+        return 2
+    if names:
+        unknown = [n for n in names if n not in {r.name for r in repos}]
+        if unknown:
+            print(f"Not in config.yaml: {', '.join(unknown)}")
+            return 2
+        repos = [r for r in repos if r.name in names]
+    if not repos:
+        print("No repos in config.yaml (sync: repos:).")
+        return 2
+    failed = 0
+    with Store(cfg.database) as store:
+        for repo in repos:
+            report = sync_repo(store, repo, cfg.path(cfg.sync.get("cache_dir", "data/repos")))
+            print(report.render())
+            failed += report.status == "error"
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

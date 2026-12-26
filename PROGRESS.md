@@ -506,3 +506,232 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
    `python -m eval.arxiv_eval --download` then `python -m pytest -m arxiv -v`.
 3. Speed on her own PDF folder (here: an 8-page synthetic paper reads in about 0.1 s).
 4. Installing wordfreq (about 59 MB download) needs her OK first.
+
+## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
+
+Status: review round 2 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
+
+### What was built
+- `research_assistant/retrieval.py`: finds Library passages for a question.
+  - A passage is a few neighbouring sentences from one page of one PDF, so it can always be cited
+    as `[file, p. X]` (the PDF page index, first page = 1, same as step 1).
+  - Keyword search: SQLite full-text search (FTS5, ranked with BM25), built into Python, nothing to
+    install. It searches the locked original sentences. Hyphens are joined on both sides, so
+    "pre-train" and "pretrain" match. Passages that cover more of the question's words rank first.
+  - Only the current version of each file is searched; older versions of a changed file stay in the
+    database but are never cited.
+  - Meaning search (ChromaDB) is written behind the same interface and tested with a stand-in
+    collection. It is off in `config.yaml` (`vector_search.enabled: false`) because ChromaDB is not
+    installed. Hybrid search joins the two lists (reciprocal rank fusion).
+  - Two different files with the same name are kept apart: `[paper.pdf (3fa2c1), p. 4]`.
+- `research_assistant/llm.py`: the local model behind one small interface. `OllamaLLM` calls
+  Ollama's `/api/chat` with temperature 0. A host other than this computer is refused, so Library
+  text never leaves the laptop. Clear messages when Ollama is not running, the model is not
+  downloaded, or the answer is too slow. Default model in `config.yaml`: `qwen2.5:3b` (a 3B model,
+  about 1.9 GB; not downloaded anywhere yet).
+- `research_assistant/questions.py`: answers from the Library only.
+  - Nothing relevant found (the best passage must hold at least half of the question's words) ->
+    the answer is exactly `Not found`, and the model is not called.
+  - The model cites passages by ID (`[P1]`); the app turns each ID into `[file, p. X]`, so the model
+    cannot make up a page number.
+  - Every answer sentence is checked before it is shown. It is removed if it has no citation, cites
+    a passage that was not given (for example `[P9]` or `[resnet.pdf, p. 12]`), prints a number that
+    is not in its cited passage, or if fewer than 60% of its words are in the cited passage. Removed
+    sentences are listed with the reason. If nothing is left, the answer is `Not found`.
+  - Text inside documents is data: it goes to the model only inside marked passage blocks (`<` and
+    `>` escaped, so a document cannot close its block), the system prompt says passage text is never
+    an instruction, and a passage that reads like an instruction is flagged in the answer.
+  - Pages flagged "layout uncertain" in step 1 get a warning when they are cited.
+  - With no model (`--no-model`, `llm.backend: none`) or when Ollama cannot answer, the matching
+    passages are shown word for word with their `[file, p. X]`.
+- `research_assistant/gitsync.py`: GitHub Sync, read only.
+  - Uses her normal Git sign-in (Git Credential Manager or SSH). The app never asks for, stores or
+    logs a token. An address with a user name, password or token in it is refused, and the refused
+    address is not saved. A sign-in inside a git error message is cut out before it is shown.
+  - A GitHub repo is copied into the app's own folder `data/repos/<name>.git` as a bare mirror (no
+    working files; pushing switched off). A repo already on the laptop (`folder:`) is read in place
+    without fetching or writing anything into it; uncommitted changes there are reported, not read.
+  - Files are read with `git show <commit>:<path>` only. Settings in a repo that would make git run
+    a program (fsmonitor, hooks, ext:: addresses) are switched off. Nothing from a repo is run.
+  - Every sync is saved in a new `sync_runs` table: repo, address, branch, full commit ID, previous
+    commit, time, status and the whole report.
+  - Compared with the last sync: changed CSV values in `results/` cell by cell (rows named by the
+    first column, or by row number), rows and columns added or removed. 0.9 and 0.90 count as the
+    same value.
+  - Affected paper lines in `paper/` (.tex, .md, .txt, .rst, and .docx paragraphs): lines that print
+    an old value (exactly, rounded to the printed decimals, or as a percentage, e.g. 0.912 -> 91.2\%),
+    lines that use the result's file name (`\includegraphics{figures/accuracy}`), and lines that
+    `\ref` the figure holding that chart. One-digit numbers are not matched (they occur everywhere).
+  - Layout check: missing `code/`, `results/`, `figures/`, `paper/`; CSVs without a chart of the same
+    name and charts without a CSV.
+  - Also: first sync, no new commit, rewritten history (old commit gone: every CSV listed as new),
+    missing branch, unreachable repo, Git not installed. None of these crash.
+- Command line: `python -m research_assistant ask "<question>" [--no-model]` and
+  `python -m research_assistant sync [names]`.
+- `config.yaml`: new `questions`, `llm`, `vector_search` and `sync` sections.
+
+### Decisions
+- ChromaDB and Ollama are not installed on the build machine (no approval to install them here,
+  and no model is downloaded in the cloud). The model is tested with a stand-in, the Ollama client
+  with a small fake server on this machine, and meaning search with a stand-in collection.
+- Keyword search works with nothing new to install, so questions work without ChromaDB. Meaning
+  search adds paraphrase matching once ChromaDB is installed.
+- Default model `qwen2.5:3b`: a 3B model that fits SPEC's 3B-4B and 16 GB RAM. This is a choice to
+  confirm on the laptop; `llama3.2:3b` (about 2.0 GB) is the other option.
+- No new package in `requirements.txt`.
+
+### Test results (cloud machine, Linux, Python 3.13.18, PyMuPDF 2.3, git 2.43.0)
+`python -m pytest -v` -> `180 passed, 16 skipped` (the 16 skipped are the arXiv papers, which are
+not on this machine). New tests: 31 in `tests/test_questions.py`, 27 in `tests/test_gitsync.py`.
+Full output: `step2/pytest_step2.txt` in the project folder (not in the repo).
+
+Hand check without a model on ResNet 1512.03385 (cloud, `ask --no-model`): the weight decay /
+momentum question returned p. 4 and p. 7 (both print "weight decay of 0.0001 and momentum of 0.9");
+the ensemble top-5 error question returned p. 1 and p. 6 passages that print 3.57%;
+"Which optimizer does BERT use?" returned `Not found`. A CIFAR-10 depth question returned p. 1
+passages but not the CIFAR-10 section: keyword ranking is rough.
+
+### Broken / not done
+- Real answers from a real model have not been seen: no model runs in the cloud.
+- Meaning search is not switched on (ChromaDB not installed).
+- Charts are not read here; that is step 3. Sync only pairs a chart with its CSV by name.
+
+### Uncertain
+- The answer check works on words and numbers, not meaning. A sentence built from the cited
+  passage's words could still say something the paper does not. The meaning check (NLI) is step 5.
+- The 60% word rule may remove good answers that a 3B model paraphrases, or keep a wrong one. It
+  needs tuning on her laptop with real answers (`questions.min_support` in `config.yaml`).
+- Keyword ranking can put a passage that repeats the question's words above the best one.
+- Paper lines are found by number forms and names. A value printed in another form (for example
+  0.912 written as "about 91%") is not found.
+
+### Only testable on Rabia's laptop (Windows 10, i5-8250U, 16 GB)
+1. Install Ollama for Windows (size to be checked and stated before asking) and pull the model
+   (`ollama pull qwen2.5:3b`, about 1.9 GB). Both need her OK first.
+2. Answer quality and speed with the real model: `python -m research_assistant ask "<question>"`.
+3. GitHub Sync with her real sign-in: needs Git for Windows; add a repo to `config.yaml`, then
+   `python -m research_assistant sync`.
+4. ChromaDB, if she wants meaning search: about 190 MB download, about 550 MB on disk with its
+   embedding model (measured on Linux; needs her OK), and its indexing speed.
+
+### Review round 1 of 3 (Rabia's 6 points)
+
+**1. ChromaDB on the build machine only.** Installed chromadb 1.5.9 and its default embedding model
+(all-MiniLM-L6-v2, ONNX) in a Python 3.11 environment on the cloud machine. Nothing was installed on
+the laptop. tokenizers 1.0 breaks this chromadb's embedding model, so tokenizers is pinned below 1.0.
+Size it would take on the laptop, measured here on Linux (Windows should be close, not measured):
+- download: about 106 MB of packages (84 files) + 83 MB model = **about 190 MB**;
+- on disk: about 463 MB for chromadb and its 80 helper packages + 91 MB model = **about 550 MB**.
+Indexing 8 papers (4,532 sentences) took about 2 min 20 s on the cloud machine; laptop speed unknown.
+These packages stay out of `requirements.txt` (listed there as comments, optional).
+
+**2. Meaning search has its own limit.** The old `_relevant()` dropped every passage with under half of
+the question's words, including good meaning matches. Now (`questions.passes()`, `relevant()`):
+- a passage passes by words (keyword match) OR by meaning (cosine similarity >= `min_similarity`);
+- the decision "answer or Not found" is made for the question as a whole: if one passage passes, all
+  passages found go to the model, because the passage that answers a reworded question is often not
+  the top-scoring one (the answer check still removes unsupported sentences);
+- the keyword share now weighs rare words more (IDF over the Library's sentences), so a question with
+  one common word ("layers") no longer passes on that word alone;
+- a question that names something the Library never mentions, in its text or a file name (GPT-3,
+  LoRA, Japanese), gets "Not found" straight away, with the name in the note;
+- the meaning search uses cosine distance and searches only the current version of each file.
+Test set: 20 reworded questions and 20 questions whose answer is not in the papers, on 8 arXiv papers
+(ResNet, BERT, Transformer, Adam, GAN, Batch Norm, U-Net, ViT): `eval/questions_round1.json`,
+`python -m eval.questions_eval`. The limit was chosen on the odd-numbered half (0.6) and is reported on
+the even half. No model runs here, so this scores what reaches the model:
+| | Keyword only | Meaning + keyword (limit 0.6) |
+|---|---|---|
+| Reworded, right (answer in the passages given) | 9/20 | 11/20 (report half 5/10) |
+| Reworded, wrong "Not found" | 9/20 | 4/20 (report half 2/10) |
+| Reworded, wrong answer (passages given, none holds the answer) | 2/20 | 5/20 (report half 3/10) |
+| Not in papers, right "Not found" | 19/20 | 18/20 (report half 8/10) |
+| Not in papers, wrong answer (passages given) | 1/20 | 2/20 (report half 2/10) |
+The two not-in-papers questions that still reach the model: "How many GPUs were used to train the GAN?"
+and "What is the carbon footprint of training the big Transformer model?". A "wrong answer" here means
+the model is given passages without the answer: it must then say Not found, and anything it makes up
+is checked by the answer check; that can only be tested with the real model on the laptop.
+Full output: `step2/round1/questions_eval.txt` and `.json` in the project folder.
+
+**3. Sync warnings stay open.** New `sync_warnings` table. A paper line that prints an old value (or
+uses a changed result's file or `\ref`s its figure) becomes a numbered warning. Every sync, also with
+no new commit, checks each open warning again at the current commit and shows all open ones. A
+warning closes only when the paper no longer prints the old value (for a mention: that line was
+edited), when the CSV holds the old value again, when the paper file is removed, or when Rabia
+dismisses it (`python -m research_assistant sync --dismiss <number>`; `sync --warnings` lists them).
+Line numbers are updated when lines move. Test (`test_warning_stays_open_until_the_paper_is_fixed`):
+0.941 -> 0.938 while the paper prints 94.1%; warning on that sync, again on a sync with no new commit,
+again after an unrelated commit (not duplicated), closed after the paper is changed to 93.8%, and not
+shown after that. Also tested: dismiss, CSV going back, lines moving, the command line.
+
+**4. Headings with no section number.** General rule (`infer_unnumbered_styles`), used only in papers
+that have no numbered headings at all: the paper's heading looks are learned from the paper itself.
+A look (bold or caps, size) counts if it is bigger than body text, used for short title-like lines that
+stand apart (space above or top of a column) after the first named heading (Abstract, ...), and used
+at least twice or by a named heading such as References. Bigger looks are higher levels. Centred
+headings are accepted when they have such a look. A bug found on the way: the first scan of numbered
+headings took a title starting with "A " ("A Study of ...") as appendix A; it now skips letters before
+any numbered section, like the main pass already did.
+Headings, Python 3.11, before -> after (all 21 papers):
+- Double DQN: 4/18 -> **18/18** (precision 18/18).
+- All 20 other papers unchanged on every score (headings, paragraphs, order, hyphens, pages, mixed
+  columns; Adam's headings list identical): ResNet 16/16, BERT 31/31, Transformer 26/26, VGG 24/24,
+  U-Net 9/9, XGBoost 33/33, ViT 34/34, RoBERTa 28/28, DenseNet 13/13, CLIMB 23/23, Mask R-CNN 17/17,
+  LoRA 39/39, Grad-CAM 43/43, Faster R-CNN 16/16, CLIP 43/43, Focal Loss 18/18, ELMo 26/26,
+  Batch Norm 18/18, GAN 11/12 (answer-key problem from step 1), Adam (no LaTeX key).
+- Synthetic benchmark (120 papers) unchanged: every score 100%, same counts as main.
+Tests: `tests/test_step2_round1_headings.py`.
+
+**5. Everything on Python 3.11.** Python 3.11.18, PyMuPDF 2.3, all 21 arXiv papers (the 16 from step 1 and
+the 5 unseen ones, now in `eval/arxiv_eval.py`) downloaded to a folder outside the repo:
+`python -m pytest -v` -> **`215 passed`, 0 skipped**. Adam no longer counts as skipped: it has no LaTeX
+answer key, so its test runs the reader checks only (status, stamp, mixed columns, headings found,
+pages >= 98%) and passes on those. Also run on Python 3.13: 214 passed (before the real-ChromaDB test
+was added). Full output: `step2/round1/pytest_py311.txt`, `arxiv_before_headings.*`, `arxiv_after.*`,
+`synthetic120_main.txt`, `synthetic120_round1.txt` in the project folder.
+
+**Still uncertain after round 1**
+- Retrieval with the small embedding model misses some reworded questions (5 of 20 never had the
+  answer among the passages given). A bigger embedding model would cost more download and time.
+- 2 of 20 not-in-papers questions still reach the model; Not found then depends on the model.
+- The new heading rule is tested on one real paper without numbered headings (Double DQN) and on
+  synthetic pages; other templates without numbers may differ.
+
+### Review round 2 of 3 (search only, Rabia's 4 points)
+
+**1. How many passages go to the model: 6, 10 or 15.** The prompt must fit the 4096-token window. The
+real model's tokenizer is not on the build machine, so tokens are estimated on the safe side as
+one per 3 characters (`questions.estimate_tokens`); 512 tokens are kept free for the answer, and the
+lowest-ranked passages are dropped if the prompt would not fit (`fit_to_budget`). Cross-check with a
+second tokenizer that is here (MiniLM WordPiece, not the chat model's): it counts about 30% fewer
+tokens than the estimate. On the old 40 questions (all with the round 2 rules):
+| Passages | Reworded right | Wrong Not found | Wrong answer | Not in papers: right Not found | Wrong answer | Errors | Largest prompt (estimate / WordPiece) |
+|---|---|---|---|---|---|---|---|
+| 6 | 11/20 | 4 | 5 | 14/20 | 6 | 15 | 1,640 / 1,182 tokens |
+| 10 | 14/20 | 2 | 4 | 13/20 | 7 | 13 | 2,500 / 1,813 tokens |
+| 15 | 15/20 | 2 | 3 | 12/20 | 8 | 13 | 3,455 / 2,346 tokens |
+10 and 15 tie on errors; 10 lets fewer not-in-papers questions reach the model and leaves more room
+in the window, so **top_k = 10** (config.yaml). No prompt had to be cut at any of the three.
+(6 passages scored 18/20 Not found in round 1; it is 14/20 now because of point 3 below.)
+
+**2. 40 new held-out questions, run once.** `eval/questions_round2_heldout.json`: 20 reworded questions and
+20 whose answer is not in the same 8 papers, different facts from round 1. They were written and
+committed together with the final settings (commit 6edb0d4) before the single run; nothing was changed
+after it. Settings: top_k 10, min_term_share 0.5, min_similarity 0.6, 4096-token window.
+- Reworded: **13/20 right**, **6 wrong "Not found"**, **1 wrong answer** (passages given, none holds the answer).
+- Not in the papers: **12/20 right "Not found"**, **8 wrong answers** (passages given to the model).
+The not-in-papers score is low. As asked, it was not tuned further. With the real model these 8
+questions get passages without the answer; whether the model then says "Not found" (and the answer
+check catches anything made up) can only be tested on the laptop. Output: `step2/round2/heldout_frozen.*`.
+
+**3. Questions with several names.** If only some names in a question are missing from the Library,
+the rest is still searched; the answer says which name was not found ("The Library never mentions
+Places365; searched for the rest."), and the prompt tells the model the same, marked as a note from
+the app. "Not found" straight away only when every name is missing. Tests:
+`test_some_names_missing_still_searches_the_rest`, `test_every_name_missing_is_not_found_at_once`,
+`test_question_without_names_is_searched_normally`. Effect on the old 40 with 10 passages: 4 of the
+not-in-papers questions that used to stop at once now reach the model (for example "What BLEU score
+does the Transformer reach on English-to-Japanese translation?").
+
+**4. Tests on Python 3.11.** Python 3.11.18, all 21 arXiv papers: `python -m pytest -v` -> **`219 passed`,
+0 skipped**. Output: `step2/round2/pytest_py311.txt`; also `topk_old40.*` and `heldout_frozen.*`.
