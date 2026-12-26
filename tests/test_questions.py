@@ -417,3 +417,39 @@ def test_real_chromadb_meaning_search(library, tmp_path):
     top = vr.search("How hard is it to optimise very deep neural nets?", 3)[0]
     assert top.file_name == "resnet.pdf" and top.page == 1
     assert 0.0 < top.similarity <= 1.0 and top.found_by == {"meaning"}
+
+
+# ----------------------------------------------------------------------------- review round 2
+def test_some_names_missing_still_searches_the_rest(library):
+    """'ImageNet' is in the Library, 'Places365' is not: search goes on and says which name is missing."""
+    llm = FakeLLM("Our ensemble has 3.57% top-5 error on the ImageNet test set [P1].")
+    ans = ask("What top-5 error does the ensemble get on ImageNet and Places365?", KeywordRetriever(library), llm)
+    assert llm.calls, "the model must be asked"
+    assert "never mentions Places365" in ans.warnings[0] and "searched for the rest" in ans.warnings[0]
+    prompt = llm.calls[0][1]
+    assert "Note from the app (not from a document): the Library never mentions Places365" in prompt
+    assert ans.status == "answered" and ans.citations == ["[resnet.pdf, p. 8]"]
+
+
+def test_every_name_missing_is_not_found_at_once(library):
+    llm = FakeLLM("should not be used")
+    ans = ask("What does LoRA add to GPT-3?", KeywordRetriever(library), llm)
+    assert ans.text == NOT_FOUND and llm.calls == []
+    assert "never mentions LoRA, GPT-3" in ans.warnings[0]
+
+
+def test_question_without_names_is_searched_normally(library):
+    llm = FakeLLM("The weight decay is 0.0001 [P1].")
+    ans = ask("what weight decay is used?", KeywordRetriever(library), llm)
+    assert ans.status == "answered" and not any("never mentions" in w for w in ans.warnings)
+
+
+def test_passages_are_cut_to_fit_the_token_window():
+    from research_assistant.questions import estimate_tokens, fit_to_budget
+    from research_assistant.retrieval import Passage
+    ps = [Passage("d", "x.pdf", i, [f"s{i}"], "word " * 300) for i in range(1, 16)]   # ~500 tokens each
+    kept = fit_to_budget("question?", ps, 4096, 512)
+    assert 0 < len(kept) < 15 and kept == ps[:len(kept)]          # lowest-ranked passages dropped first
+    prompt = SYSTEM_PROMPT + "\n" + build_prompt("question?", kept)
+    assert estimate_tokens(prompt) + 512 <= 4096
+    assert estimate_tokens("abcdef") == 2 and estimate_tokens("abcdefg") == 3

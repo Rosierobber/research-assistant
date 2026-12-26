@@ -509,7 +509,7 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
 
 ## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
 
-Status: review round 1 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
+Status: review round 2 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
 
 ### What was built
 - `research_assistant/retrieval.py`: finds Library passages for a question.
@@ -696,3 +696,42 @@ was added). Full output: `step2/round1/pytest_py311.txt`, `arxiv_before_headings
 - 2 of 20 not-in-papers questions still reach the model; Not found then depends on the model.
 - The new heading rule is tested on one real paper without numbered headings (Double DQN) and on
   synthetic pages; other templates without numbers may differ.
+
+### Review round 2 of 3 (search only, Rabia's 4 points)
+
+**1. How many passages go to the model: 6, 10 or 15.** The prompt must fit the 4096-token window. The
+real model's tokenizer is not on the build machine, so tokens are estimated on the safe side as
+one per 3 characters (`questions.estimate_tokens`); 512 tokens are kept free for the answer, and the
+lowest-ranked passages are dropped if the prompt would not fit (`fit_to_budget`). Cross-check with a
+second tokenizer that is here (MiniLM WordPiece, not the chat model's): it counts about 30% fewer
+tokens than the estimate. On the old 40 questions (all with the round 2 rules):
+| Passages | Reworded right | Wrong Not found | Wrong answer | Not in papers: right Not found | Wrong answer | Errors | Largest prompt (estimate / WordPiece) |
+|---|---|---|---|---|---|---|---|
+| 6 | 11/20 | 4 | 5 | 14/20 | 6 | 15 | 1,640 / 1,182 tokens |
+| 10 | 14/20 | 2 | 4 | 13/20 | 7 | 13 | 2,500 / 1,813 tokens |
+| 15 | 15/20 | 2 | 3 | 12/20 | 8 | 13 | 3,455 / 2,346 tokens |
+10 and 15 tie on errors; 10 lets fewer not-in-papers questions reach the model and leaves more room
+in the window, so **top_k = 10** (config.yaml). No prompt had to be cut at any of the three.
+(6 passages scored 18/20 Not found in round 1; it is 14/20 now because of point 3 below.)
+
+**2. 40 new held-out questions, run once.** `eval/questions_round2_heldout.json`: 20 reworded questions and
+20 whose answer is not in the same 8 papers, different facts from round 1. They were written and
+committed together with the final settings (commit 6edb0d4) before the single run; nothing was changed
+after it. Settings: top_k 10, min_term_share 0.5, min_similarity 0.6, 4096-token window.
+- Reworded: **13/20 right**, **6 wrong "Not found"**, **1 wrong answer** (passages given, none holds the answer).
+- Not in the papers: **12/20 right "Not found"**, **8 wrong answers** (passages given to the model).
+The not-in-papers score is low. As asked, it was not tuned further. With the real model these 8
+questions get passages without the answer; whether the model then says "Not found" (and the answer
+check catches anything made up) can only be tested on the laptop. Output: `step2/round2/heldout_frozen.*`.
+
+**3. Questions with several names.** If only some names in a question are missing from the Library,
+the rest is still searched; the answer says which name was not found ("The Library never mentions
+Places365; searched for the rest."), and the prompt tells the model the same, marked as a note from
+the app. "Not found" straight away only when every name is missing. Tests:
+`test_some_names_missing_still_searches_the_rest`, `test_every_name_missing_is_not_found_at_once`,
+`test_question_without_names_is_searched_normally`. Effect on the old 40 with 10 passages: 4 of the
+not-in-papers questions that used to stop at once now reach the model (for example "What BLEU score
+does the Transformer reach on English-to-Japanese translation?").
+
+**4. Tests on Python 3.11.** Python 3.11.18, all 21 arXiv papers: `python -m pytest -v` -> **`219 passed`,
+0 skipped**. Output: `step2/round2/pytest_py311.txt`; also `topk_old40.*` and `heldout_frozen.*`.
