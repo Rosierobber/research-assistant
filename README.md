@@ -16,8 +16,14 @@ free tools only. The plan is in `SPEC.md`; what is done, with test scores, is in
 
 - Open your codespace again from [github.com/codespaces](https://github.com/codespaces). The page opens by itself. If it
   does not, open the **Ports** tab at the bottom and press the globe next to "Research assistant".
+- **Home**: write your topic and notes, and see what is done and what is next.
+- **Search**: finds papers in arXiv, Crossref and Semantic Scholar. Only your search words are sent out. Every link is checked
+  first, and papers known to be retracted are marked in red. One click adds a free PDF to your Library.
 - **Library**: add PDFs. **Questions**: ask. Every answer has a quote, and code has checked that the quote is on that
   page. If your papers do not state it, the answer is "Not found".
+- **Literature**: a table of method, dataset, metrics, results and limitations, each with a quote and its page. You can change
+  any cell and undo it. Next to it: possible contradictions between papers, and gaps ("not found in these N papers"). This
+  takes one to two minutes per cell and runs in the background; keep the codespace open.
 - Your work is saved to your private repo every 15 minutes, a few seconds after each change, and with **Save now**. A
   new codespace gets everything back.
 - When you finish, press **Save and stop** and follow the link. The side bar shows the hours used this month.
@@ -46,7 +52,7 @@ flowchart TD
   L -- pass --> M[Export Word, LaTeX and report]
 ```
 
-Built so far: stage A (codespace, saving, Library, Questions). The other stages are listed in `SPEC.md`.
+Built so far: stage A (codespace, saving, Library, Questions) and stage B (search, literature table, contradictions, gaps). The other stages are listed in `SPEC.md`.
 
 ## For developers
 

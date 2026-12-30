@@ -23,7 +23,7 @@ from . import literature
 from .llm import LLMUnavailable
 from .questions import _escape, numbers_in
 from .quotes import confirm, ensure_page_text
-from .retrieval import current_documents, name_like_terms
+from .retrieval import current_documents, name_like_terms, query_terms
 from .search import paper_title
 from .store import Store
 from .textmatch import compact
@@ -63,9 +63,10 @@ CLAIM = re.compile(
     r"\b(outperform\w*|better|worse|best|superior|inferior|improv\w+|increas\w+|decreas\w+|reduc\w+|degrad\w+|hurts?|harm\w*|"
     r"faster|slower|higher|lower|more|less|fewer|not|no|never|cannot|without|only|requires?|needs?|necessary|unnecessary|"
     r"sufficient|insufficient|essential|crucial|critical|important|beneficial|effective|ineffective|fails?|prevents?|allows?|"
-    r"enables?|leads? to|causes?|achiev\w+|obtain\w*|reach\w*|suffers?|easy|easier|difficult|hard|harder|stable|unstable)\b|\d%", re.I)
+    r"neither|nor|few|adds?|extra|additional|little|many|much|large|small|efficient|inefficient|expensive|cheap|cost\w*|always|robust|sensitive|"
+    r"works?|depends?|independent\w*|enables?|leads? to|causes?|achiev\w+|obtain\w*|reach\w*|suffers?|easy|easier|difficult|hard|harder|stable|unstable)\b|\d%", re.I)
 _NEG = re.compile(r"\b(not|no|never|cannot|without|fails?|worse|lower|slower|less|fewer|decreas\w+|degrad\w+|hurts?|unnecessary|"
-                  r"insufficient|ineffective|unstable|difficult|hard|harder|inferior|suffers?|reduc\w+)\b", re.I)
+                  r"insufficient|ineffective|neither|nor|few|little|small|inefficient|cheap|unstable|difficult|hard|harder|inferior|suffers?|reduc\w+)\b", re.I)
 JUDGE = """You compare two claims from two different research papers. Reply in JSON.
 "a_says": what claim A says, in a few words. "b_says": what claim B says, in a few words.
 "same_subject": "yes" only if both are about the same thing: the same method or idea, and the same property, dataset or
@@ -105,11 +106,18 @@ def candidate_pairs(found: list[dict], embed: Callable[[list[str]], list[list[fl
         rows, cols = np.where(sim >= min_similarity)
         pairs += [(start + int(i), int(j), float(sim[i, j])) for i, j in zip(rows, cols) if start + i < j]
 
+    # words that few claims use count more: two claims that share "Markov" are likely about the same thing
+    words = [set(query_terms(c["text"])) for c in found]
+    common = Counter(w for ws in words for w in ws)
+    weight = {w: 1 / (1 + np.log(n)) for w, n in common.items()}
+
     def score(p: tuple[int, int, float]) -> float:
         a, b = found[p[0]]["text"], found[p[1]]["text"]
         opposite = bool(_NEG.search(a)) != bool(_NEG.search(b))
         na, nb = numbers_in(a), numbers_in(b)
-        return p[2] + 0.08 * opposite + 0.05 * bool(na and nb and na != nb)
+        shared = sum(weight[w] for w in words[p[0]] & words[p[1]])
+        least = min(sum(weight[w] for w in words[k]) for k in p[:2]) or 1.0
+        return p[2] + 0.4 * shared / least + 0.08 * opposite + 0.05 * bool(na and nb and na != nb)
 
     out, used = [], Counter()
     for i, j, s in sorted(pairs, key=lambda p: -score(p)):
@@ -147,7 +155,7 @@ def judge(store: Store, llm, a: dict, b: dict) -> tuple[str, dict]:
         return "different", {}
 
 
-def find_contradictions(store: Store, embed, llm, top: int = 20, folders: tuple = (),
+def find_contradictions(store: Store, embed, llm, top: int = 30, folders: tuple = (),
                         say: Callable[[int, int, str], None] = lambda a, b, t: None,
                         stop: Callable[[], bool] = lambda: False, lock=contextlib.nullcontext()) -> int:
     """Judges the best pairs that were not judged before. Each is saved at once. Returns how many."""

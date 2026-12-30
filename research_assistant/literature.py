@@ -58,6 +58,11 @@ _ASK: dict[str, dict[str, str]] = {
         sections=r"limitation|discussion|conclusion|disadvantage|future|broader|failure",
         cues=r"\b(limit\w*|disadvantages?|drawbacks?|future (work|research)|we leave|fails?|failure|however|not yet|challenges?|remains?|unable|cannot|worse|overfitting)\b"),
 }
+# a sentence that admits nothing is not a limitation, whatever the model says
+_ADMITS = re.compile(r"\b(limit\w*|disadvantages?|drawbacks?|downsides?|shortcomings?|future|leave|left|fail\w*|cannot|can't|not|no|"
+                     r"only|unable|however|although|though|but|despite|challeng\w+|difficult\w*|hard\w*|worse|poor\w*|lack\w*|yet|"
+                     r"still|remains?|requires?|needs?|overfit\w*|problems?|suffers?|slow\w*|expensive|costly|less|lower|unclear|"
+                     r"open|must|biase?s?|weak\w*|struggles?|below|could)\b", re.I)
 SETTINGS: dict[str, Any] = {"passages": 7, "context_tokens": 4096, "reply_tokens": 600, "min_support": 0.5, "double_check": True}
 
 SYSTEM = """You fill one cell of a literature table from passages of one research paper. Reply in JSON: "points", a list of at
@@ -262,6 +267,8 @@ def fill_cell(store: Store, search: LibrarySearch, llm, doc_id: str, name: str, 
             point = _prove(store, passages, p, title, float(cfg["min_support"]))
             if point is None:
                 cell.trace.append(f"app: dropped, quote not on its page: {p['quote'][:120]}")
+            elif name == "limitations" and not _ADMITS.search(point.quote):
+                cell.trace.append(f"app: dropped, admits no limit: {point.quote[:120]}")
             elif not any(point.quote == q.quote and point.value == q.value for q in cell.points):
                 cell.points.append(point)
         if cell.points and cfg["double_check"]:
