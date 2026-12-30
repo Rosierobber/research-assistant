@@ -1,0 +1,40 @@
+# Builds the real codespace container, uses it, deletes it, and checks that a new one has everything back.
+name: Codespace
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: [".devcontainer/**", ".github/workflows/codespace.yml", "research_assistant/**", "app.py", requirements.txt, config.yaml, eval/codespace_check.py]
+permissions:
+  contents: read
+jobs:
+  codespace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UP: npx --yes @devcontainers/cli@0 up --remote-env RESEARCH_ASSISTANT_TEST_REPO=/private/saves.git --mount type=bind,source=/tmp/private,target=/private
+      RUN: npx --yes @devcontainers/cli@0 exec --remote-env RESEARCH_ASSISTANT_TEST_REPO=/private/saves.git
+    steps:
+      - uses: actions/checkout@v4
+      - name: A place for the private saves (stands in for the private repo)
+        run: mkdir -p /tmp/private && git init -q --bare -b main /tmp/private/saves.git
+      - name: First codespace opens
+        run: |
+          mkdir -p /tmp/a /tmp/b
+          cp -r . /tmp/a/research-assistant && cp -r . /tmp/b/research-assistant
+          time $UP --workspace-folder /tmp/a/research-assistant
+      - name: Use it
+        run: $RUN --workspace-folder /tmp/a/research-assistant python -m eval.codespace_check first
+      - name: Size on disk
+        run: |
+          C=$(docker ps -q | head -1)
+          docker ps -s --format '{{.Image}} {{.Size}}'
+          docker exec $C bash -c 'du -shx /usr/local/lib/python3.11 /usr/local/lib/ollama /home/vscode /root /workspaces 2>/dev/null; free -m'
+      - name: Logs
+        if: always()
+        run: tail -n 40 /tmp/a/research-assistant/data/logs/*.log || true
+      - name: Delete it, with everything in it
+        run: docker rm -f $(docker ps -aq) && sudo rm -rf /tmp/a
+      - name: New codespace opens and has everything back
+        run: |
+          $UP --workspace-folder /tmp/b/research-assistant
+          $RUN --workspace-folder /tmp/b/research-assistant python -m eval.codespace_check second

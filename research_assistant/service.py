@@ -69,6 +69,10 @@ def read_save_record(cfg: Config) -> dict:
 
 
 def make_backup(cfg: Config) -> Backup:
+    test_repo = os.environ.get("RESEARCH_ASSISTANT_TEST_REPO", "")
+    if test_repo and Path(test_repo).is_dir():       # automatic tests: a folder on this machine, never the internet
+        return Backup(test_repo, cfg.database, cfg.papers_dir, cfg.data_dir / "backup",
+                      usage=cfg.data_dir / "usage", is_private=lambda: True)
     return Backup(str(cfg.backup.get("repo") or ""), cfg.database, cfg.papers_dir, cfg.data_dir / "backup",
                   usage=cfg.data_dir / "usage")
 
@@ -183,17 +187,32 @@ class Service:
             save_record(self.cfg, result)
         self.restored.set()
 
+    def _changed_at(self) -> float:
+        """When the user's work last changed (database or PDFs)."""
+        files = [self.cfg.database, Path(str(self.cfg.database) + "-wal"), *self.cfg.papers_dir.rglob("*")]
+        return max((f.stat().st_mtime for f in files if f.exists()), default=0.0)
+
     def housekeeping(self, every: float) -> None:
+        """A save every 15 minutes, and also about a minute after the last change: GitHub stops a codespace
+        without warning, so waiting for the moment of stopping would be too late."""
         last = time.time()
+        saved_change = 0.0
         while not self.stop.wait(30):
             self.hours.tick()
             for name, start in (("page", self.start_page),):
                 child = self.children.get(name)
                 if child and child.poll() is not None:
                     start()
-            if time.time() - last >= every:
-                save_now(self.cfg, "auto-save")
-                last = time.time()
+            if not self.restored.is_set():
+                continue
+            changed = self._changed_at()
+            if time.time() - last >= every or (changed > saved_change and time.time() - changed > 60):
+                if save_now(self.cfg, "auto-save").ok:
+                    saved_change = changed
+                    last = time.time()
+                else:
+                    last = time.time() - every + 120         # a problem: try again in two minutes
+                    saved_change = changed
 
     def run(self) -> None:
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
