@@ -509,7 +509,28 @@ Full output: eval/unseen_f4966ea.txt and .json in the project folder (not in the
 
 ## Step 2: Library questions and GitHub Sync (branch `claude/project-thread-1f8ibz`)
 
-Status: review round 2 of 3 done (see the end of this section), waiting for Rabia's approval. Not merged.
+Status: approved by Rabia and merged into main on 2026-12-26 (PR #2, head 07440f6, merge commit fa0ae1a).
+
+### Step 2 summary at approval (scores and known gaps)
+Tests: Python 3.11.18, all 21 arXiv papers: `219 passed`, 0 skipped.
+Library questions (no model on the build machine; scores say whether the passages given to the model
+hold the answer). Settings: top_k 10, min_term_share 0.5, min_similarity 0.6, 4096-token window.
+- Old 40 questions (round 1 set, used to choose the settings): reworded 14/20 right, 2 wrong "Not found",
+  4 wrong answer; not in the papers 13/20 right "Not found", 7 wrong answer.
+- Held-out 40 questions (round 2, run once with frozen settings): reworded 13/20 right, 6 wrong
+  "Not found", 1 wrong answer; not in the papers 12/20 right "Not found", 8 wrong answer.
+- Headings: Double DQN 18/18 after the round 1 fix; the other 20 papers unchanged.
+- GitHub Sync: read only, commit IDs recorded, changed CSV values and paper lines shown, warnings stay
+  open until the paper is corrected or dismissed.
+Known gaps:
+- Not-in-the-papers questions reach the model too often (8 of 20 held-out). Whether the real model then
+  says "Not found" was tested in stage A.
+- Reworded questions: the small embedding model misses some (6 of 20 held-out got "Not found").
+- The answer check compares words and numbers, not meaning (meaning check is build step 5).
+- Real answer quality, speed and memory with qwen2.5:3b: tested in stage A.
+- Paper lines are found by number forms and names; a value written another way ("about 91%") is missed.
+- From step 1: table text can land inside sentences (3 places in the unseen papers); 5 uncertain hyphen
+  repairs; GAN heading score 11/12 is an answer-key problem.
 
 ### What was built
 - `research_assistant/retrieval.py`: finds Library passages for a question.
@@ -735,3 +756,77 @@ does the Transformer reach on English-to-Japanese translation?").
 
 **4. Tests on Python 3.11.** Python 3.11.18, all 21 arXiv papers: `python -m pytest -v` -> **`219 passed`,
 0 skipped**. Output: `step2/round2/pytest_py311.txt`; also `topk_old40.*` and `heldout_frozen.*`.
+
+
+## Stage A: Codespace, auto-start, auto-save, Library, Questions, model test (branch `claude/stage-a-codespace`)
+
+Status: built and tested in the cloud, waiting for approval. Not merged. SPEC.md now holds the final master plan.
+
+### What was built
+- `.devcontainer/`: the codespace installs everything by itself (pinned versions, Ollama checked by checksum),
+  starts the app and opens the page. Port 8501 stays private.
+- `service.py`: starts the page and the model, restarts the page if it stops, saves about a minute after a
+  change, every 15 minutes and when the codespace stops.
+- `backup.py`: saves to the private repo `research-assistant-data` only; refuses a public repo; never overwrites
+  by force; every save is a commit, so earlier versions stay. A new codespace restores itself.
+- `app.py`: Home, Library, Questions, plus last save, hours used and "Save and stop" in the side bar.
+- Questions, new flow (`search.py`, `answer.py`, `quotes.py`): keyword and meaning search together; the model must
+  copy a quote; code checks that the quote is on that page; a second look checks that the quote answers the
+  question; otherwise "Not found".
+
+### Final model test (GitHub Actions run 52743374751, commit 4679528, run once)
+80 new questions (40 answerable, 40 not) on 12 papers never used for tuning. Questions and settings were
+committed before the run and not changed after it. The choice of qwen3.5:4b was written down before the run.
+Writing: 6 short paragraphs from given facts, 5 points each, scored by code.
+
+| Model | Download | Memory | Answers right | wrong | wrong "Not found" | No answer in papers: right "Not found" | Quotes confirmed | Typical time | Slowest | Writing points | Writing time | Jobs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen2.5:3b | 1.9 GB | 2.2 GB | 20/40 (50%) | 11 | 9 | 37/40 (92%) | 34/34 (100%) | 68 s | 174 s | 22/30 | 9 s | 5/5 |
+| qwen2.5:7b | 4.7 GB | 5.2 GB | 31/40 (78%) | 5 | 4 | 39/40 (98%) | 37/37 (100%) | 110 s | 460 s | 21/30 | 18 s | 5/5 |
+| qwen3.5:4b | 3.3 GB | 3.7 GB | 34/40 (85%) | 2 | 4 | 40/40 (100%) | 36/36 (100%) | 108 s | 253 s | 23/30 | 21 s | 5/5 |
+| qwen3.5:9b | 6.6 GB | 6.3 GB | 31/40 (78%) | 3 | 6 | 40/40 (100%) | 34/34 (100%) | 128 s | 430 s | 26/30 | 46 s | 5/5 |
+
+| Pass mark (stage A) | Needed | qwen3.5:4b |
+|---|---|---|
+| Quotes and pages shown, confirmed by code | 100% | 36/36 (100%) |
+| Answerable questions right | 80% | 34/40 (85%) |
+| Unanswerable questions "Not found" | 90% | 40/40 (100%) |
+| Work lost after deleting a codespace | none | none, in a test container |
+
+**Questions: qwen3.5:4b.** Best score, no made-up answer, small enough. qwen2.5:3b and the two larger models miss
+the 80% mark.
+**Writing: qwen3.5:4b for now.** qwen3.5:9b scored higher (26/30 against 23/30), but keeping both models makes
+about 13 GB, over the 12 GB limit, and 9b alone misses the mark for questions. Compare again in the writing stage.
+
+qwen3.5:4b, not right (counted strictly, also "2.0" where the key says "2"):
+- [wrong Not found] Which corpus was the ELMo bidirectional language model trained on? -> Not found  (wanted: ['1B Word Benchmark', '1 billion word', '1B Word', 'Billion Word'])
+- [wrong Not found] What dropout ratio did the VGG authors use for the fully connected layers? -> Not found  (wanted: ['0.5'])
+- [wrong answer] Which value of gamma works best for the focal loss? -> γ = 2.0 [focalloss.pdf, p. 7] (wanted: ['2'])
+- [wrong Not found] What size are the convolution filters in the VGG networks? -> Not found  (wanted: ['3x3', '3 x 3', '3 × 3', '3×3'])
+- [wrong Not found] What learning rate does Mask R-CNN start with on Cityscapes? -> Not found  (wanted: ['0.01'])
+- [wrong answer] On how many image-text pairs was CLIP trained? -> 12.8 billion [clip.pdf, p. 20] (wanted: ['400 million', '400M', '400,000,000'])
+
+Tuning runs (old questions, not a final score): qwen3.5:4b 29/40 right, 40/40 "Not found"; qwen3.5:9b 27/40, 40/40;
+qwen2.5:7b 25/40, 39/40; qwen2.5:3b 20/40, 39/40. Some keys there are exact text from the paper, so right answers in
+other words count as wrong.
+
+### Codespace check (run 52743374848, same container definition as the real codespace)
+- Page up about 1.5 minutes after the start; qwen3.5:4b ready; one answer with a confirmed quote (74 s); one "Not found".
+- Total size 6.5 GB (limit 12 GB).
+- Container deleted, new one started: 8 papers and 2 questions back, "row by row and byte by byte: True".
+
+### Known limits
+- **Slow:** typically about 2 minutes per question, slowest about 4 minutes.
+- **A confirmed quote can still answer the wrong question.** The quote is on the page, but the CLIP question got
+  12.8 billion instead of 400 million. Read the quote before using an answer.
+- 40 questions are a small sample: the true share of right answers can be several points above or below 85%.
+- Writing: qwen3.5:4b marked only 1 of 6 gaps with [NEEDS INPUT] and wrote one false phrase ("trained on the
+  ImageNet test set"). The points check numbers, not meaning. The app does not write text yet.
+- Raised numbers are lost when reading a PDF: "60 x 10^4" is shown as "60 x 104".
+- Not tested: a real GitHub Codespace, its sign-in to the real private repo, and the page opening by itself there.
+- The workflow's own table came out empty (missing library, error hidden). The table above was built from the saved
+  answers of the same run. The step is fixed and now fails visibly; it has not run in Actions since.
+- Pull request 3 could not be closed from here (GitHub answered 403). LAPTOP_TEST.bat exists only on that branch.
+
+### Tests
+`python -m pytest`: 239 passed, 21 skipped (the skipped ones need the arXiv papers on disk).
