@@ -1,0 +1,325 @@
+{
+ "job": {
+  "id": "qwen3.5_4b-3",
+  "variant": "qwen3.5:4b",
+  "model": "qwen3.5:4b",
+  "settings": [],
+  "shard": 2,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": false
+ },
+ "rows": [
+  {
+   "question": "How many epochs did training of the very deep convolutional networks take before it was stopped?",
+   "answerable": true,
+   "keys": [
+    "74"
+   ],
+   "file": "vgg.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "74 epochs",
+   "quote": "the learning was stopped after 370K iterations (74 epochs).",
+   "source": "[vgg.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 110.4,
+   "trace": [
+    "model: {\n\"passage\": \"P1\",\n\"quote\": \"the learning was stopped after 370K iterations (74 epochs)\",\n\"short_answer\": \"74 epochs\"\n}",
+    "model: {\n\"asked\": \"Number of epochs before training stopped.\",\n\"stated\": \"Training was stopped after 370K iterations (74 epochs).\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What decompresses the column blocks in XGBoost while they are loaded into memory?",
+   "answerable": true,
+   "keys": [
+    "independent thread",
+    "independent"
+   ],
+   "file": "xgboost.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "An independent thread.",
+   "quote": "The block is compressed by columns, and decompressed on the fly by an independent thread when loading into main memory.",
+   "source": "[xgboost.pdf, p. 7]",
+   "quote_confirmed": true,
+   "seconds": 75.1,
+   "trace": [
+    "model: {\n\"passage\": \"P3\",\n\"quote\": \"The block is compressed by columns, and decompressed on the fly by an independent thread when loading into main memory.\",\n\"short_answer\": \"An independent thread.\"\n}",
+    "model: {\n\"asked\": \"What decompresses the column blocks?\",\n\"stated\": \"An independent thread\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which datasets were used to evaluate DenseNet?",
+   "answerable": true,
+   "keys": [
+    "SVHN"
+   ],
+   "file": "densenet.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "CIFAR-10, CIFAR-100, SVHN, and ImageNet",
+   "quote": "We evaluate DenseNets on four highly competitive benchmark datasets (CIFAR-10, CIFAR-100, SVHN, and ImageNet).",
+   "source": "[densenet.pdf, p. 2]",
+   "quote_confirmed": true,
+   "seconds": 78.6,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"We evaluate DenseNets on four highly competitive benchmark datasets (CIFAR-10, CIFAR-100, SVHN, and ImageNet).\",\n\"short_answer\": \"CIFAR-10, CIFAR-100, SVHN, and ImageNet\"\n}",
+    "model: {\n\"asked\": \"Which datasets were used to evaluate DenseNet?\",\n\"stated\": \"CIFAR-10, CIFAR-100, SVHN, and ImageNet\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What does Mask R-CNN add to Faster R-CNN?",
+   "answerable": true,
+   "keys": [
+    "mask"
+   ],
+   "file": "maskrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "Mask R-CNN adds a branch for predicting an object mask in parallel with the existing branch for bounding box recognition.",
+   "quote": "The method, called Mask R-CNN, extends Faster R-CNN by adding a branch for predicting an object mask in parallel with the existing branch for bounding box recognition.",
+   "source": "[maskrcnn.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 86.8,
+   "trace": [
+    "model: {\n  \"passage\": \"P3\",\n  \"quote\": \"The method, called Mask R-CNN, extends Faster R-CNN by adding a branch for predicting an object mask in parallel with the existing branch for bounding box recognition.\",\n  \"short_answer\": \"Mask R-CNN adds a branch for predicting an object mask in parallel with the existing branch for bounding box recognition.\"\n}",
+    "model: {\n\"asked\": \"What does Mask R-CNN add to Faster R-CNN?\",\n\"stated\": \"Mask R-CNN extends Faster R-CNN by adding a branch for predicting an object mask in parallel with the existing branch for bounding box recognition.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which layers does Grad-CAM use to make its localization map?",
+   "answerable": true,
+   "keys": [
+    "last convolutional",
+    "final convolutional",
+    "convolutional"
+   ],
+   "file": "gradcam.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The last convolutional layer of the CNN.",
+   "quote": "Grad-CAM uses the gradient information flowing into the last convolutional layer of the CNN to assign importance values to each neuron for a particular decision of interest.",
+   "source": "[gradcam.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 102.0,
+   "trace": [
+    "model: {\n  \"passage\": \"P1\",\n  \"quote\": \"Grad-CAM uses the gradient information flowing into the last convolutional layer of the CNN to assign importance values to each neuron for a particular decision of interest.\",\n  \"short_answer\": \"The last convolutional layer of the CNN.\"\n}",
+    "model: {\n\"asked\": \"Which layers does Grad-CAM use?\",\n\"stated\": \"The last convolutional layer\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many proposals per image does Faster R-CNN need to reach its detection accuracy?",
+   "answerable": true,
+   "keys": [
+    "300"
+   ],
+   "file": "fasterrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "300",
+   "quote": "For the very deep VGG-16 model [3], our detection system has a frame rate of 5fps (including all steps) on a GPU, while achieving state-of-the-art object detection accuracy on PASCAL VOC 2007, 2012, and MS COCO datasets with only 300 proposals per image.",
+   "source": "[fasterrcnn.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 229.2,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"Our region-wise computation is also lower, thanks to fewer proposals (300 per image).\",\n\"short_answer\": \"300 proposals per image.\"\n}",
+    "model: {\n\"asked\": \"The number of proposals per image required for Faster R-CNN's detection accuracy.\",\n\"stated\": \"The passage mentions using fewer proposals (300 per image) to achieve lower region-wise computation and a frame-rate of 17 fps, but does not explicitly state that this specific number is the minimum *\",\"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: {\n  \"rewritten\": \"What is the optimal proposal count per image for Faster R-CNN detection accuracy?\",\n  \"search_terms\": [\"Faster R-CNN\", \"proposal count\", \"detection accuracy\", \"object detection\"]\n}",
+    "model: {\n  \"passage\": \"P3\",\n  \"quote\": \"For the very deep VGG-16 model [3], our detection system has a frame rate of 5fps (including all steps) on a GPU, while achieving state-of-the-art object detection accuracy on PASCAL VOC 2007, 2012, and MS COCO datasets with only 300 proposals per image.\",\n  \"short_answer\": \"300\"\n}",
+    "model: {\n\"asked\": \"Number of proposals per image for Faster R-CNN accuracy.\",\n\"stated\": \"300 proposals per image.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What is the main cause of the lower accuracy of one-stage detectors according to the focal loss paper?",
+   "answerable": true,
+   "keys": [
+    "class imbalance",
+    "imbalance"
+   ],
+   "file": "focalloss.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The large class imbalance encountered during training of dense detectors.",
+   "quote": "As our experiments will show, the large class imbalance encountered during training of dense detectors overwhelms the cross entropy loss.",
+   "source": "[focalloss.pdf, p. 3]",
+   "quote_confirmed": true,
+   "seconds": 83.8,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"As our experiments will show, the large class imbalance encountered during training of dense detectors overwhelms the cross entropy loss.\",\n\"short_answer\": \"The large class imbalance encountered during training of dense detectors.\"\n}",
+    "model: {\n\"asked\": \"the main cause of lower accuracy in one-stage detectors\",\n\"stated\": \"large class imbalance overwhelms cross entropy loss\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What discount factor was used in the Double DQN experiments?",
+   "answerable": true,
+   "keys": [
+    "0.99"
+   ],
+   "file": "doubledqn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The discount factor used was 0.99.",
+   "quote": "In all experiments, the discount was set to γ = 0.99, and the learning rate to α = 0.00025.",
+   "source": "[doubledqn.pdf, p. 9]",
+   "quote_confirmed": true,
+   "seconds": 75.1,
+   "trace": [
+    "model: {\n  \"passage\": \"P7\",\n  \"quote\": \"In all experiments, the discount was set to γ = 0.99, and the learning rate to α = 0.00025.\",\n  \"short_answer\": \"The discount factor used was 0.99.\"\n}",
+    "model: {\n\"asked\": \"The discount factor value in Double DQN experiments.\",\n\"stated\": \"The discount factor was set to γ = 0.99.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What batch normalization momentum was used in the VGG networks?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 153.5,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What BN momentum value was employed in VGG architectures?\", \"search_terms\": [\"batch normalization\", \"momentum\", \"VGG\", \"architecture\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What score does RoBERTa reach on the MMLU benchmark?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 161.7,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is RoBERTa's MMLU benchmark score?\", \"search_terms\": [\"RoBERTa\", \"MMLU\", \"benchmark score\"] }",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What is the inference time of DenseNet on a Raspberry Pi?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 125.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is DenseNet inference latency on a Raspberry Pi?\", \"search_terms\": [\"DenseNet\", \"Raspberry Pi\", \"inference latency\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What is the word error rate of LoRA on speech recognition?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 182.6,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"none\"}",
+    "model: { \"rewritten\": \"What is the WER of LoRA for ASR?\", \"search_terms\": [\"LoRA\", \"speech recognition\", \"word error rate\", \"WER\", \"ASR\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"none\"}"
+   ]
+  },
+  {
+   "question": "How many milliseconds does Grad-CAM take on a mobile phone?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 166.2,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\"rewritten\": \"What is Grad-CAM inference latency (ms) on mobile hardware?\",\"search_terms\": [\"Grad-CAM\", \"mobile device\", \"inference latency\", \"milliseconds\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}"
+   ]
+  },
+  {
+   "question": "How many videos were used to train CLIP?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 178.4,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What is the training video dataset size for CLIP?\", \"search_terms\": [\"CLIP\", \"training data\", \"video count\", \"dataset size\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What F1 score does ELMo reach on Urdu named entity recognition?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 187.5,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What is ELMo's F1 score on Urdu NER?\",\n  \"search_terms\": [\"ELMo\", \"Urdu\", \"Named Entity Recognition\", \"F1 score\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What is the energy use of Double DQN during training?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 123.6,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What is the energy consumption of Double DQN training?\", \"search_terms\": [\"Double DQN\", \"energy consumption\", \"training efficiency\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  }
+ ],
+ "model_bytes": 3324173934,
+ "memory_bytes": 3146734631
+}

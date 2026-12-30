@@ -1,0 +1,352 @@
+{
+ "job": {
+  "id": "qwen2.5_3b-4",
+  "variant": "qwen2.5:3b",
+  "model": "qwen2.5:3b",
+  "settings": [],
+  "shard": 3,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": false
+ },
+ "rows": [
+  {
+   "question": "What size are the convolution filters in the VGG networks?",
+   "answerable": true,
+   "keys": [
+    "3x3",
+    "3 x 3",
+    "3 × 3",
+    "3×3"
+   ],
+   "file": "vgg.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 75.8,
+   "trace": [
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}",
+    "model: { \"rewritten\": \"VGG network convolution filter sizes\", \"search_terms\": [\"VGG networks\", \"convolution filters\", \"filter sizes\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "How much text in total was used to pretrain RoBERTa?",
+   "answerable": true,
+   "keys": [
+    "160GB",
+    "160 GB"
+   ],
+   "file": "roberta.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "160GB",
+   "quote": "Table 4: Development set results for RoBERTa as we pretrain over more data (16GB →160GB of text) and pretrain for longer (100K →300K →500K steps). Each row accumulates improvements from the rows above. RoBERTa matches the architecture and training objective of BERTLARGE.",
+   "source": "[roberta.pdf, p. 7]",
+   "quote_confirmed": true,
+   "seconds": 46.8,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"Table 4: Development set results for RoBERTa as we pretrain over more data (16GB →160GB of text) and pretrain for longer (100K →300K →500K steps). Each row accumulates improvements from the rows above. RoBERTa matches the architecture and training objective of BERTLARGE.\",\n\"short_answer\": \"160GB\"\n}",
+    "model: {\n  \"asked\": \"How much text in total was used to pretrain RoBERTa?\",\n  \"stated\": \"160GB\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many direct connections does a DenseNet with L layers have?",
+   "answerable": true,
+   "keys": [
+    "L(L+1)/2",
+    "L(L+1) 2",
+    "L(L+1)",
+    "L (L+1) / 2"
+   ],
+   "file": "densenet.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "L(L+1) 2",
+   "quote": "Recent work has shown that convolutional networks can be substantially deeper, more accurate, and efficient to train if they contain shorter connections between layers close to the input and those close to the output. In this paper, we embrace this observation and introduce the Dense Convolutional Network (DenseNet), which connects each layer to every other layer in a feed-forward fashion. Whereas traditional convolutional networks with L layers have L connections—one between each layer and its subsequent layer—our network has L(L+1) 2 direct connections.",
+   "source": "[densenet.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 40.9,
+   "trace": [
+    "model: {\n\"passage\": \"P3\",\n\"quote\": \"Recent work has shown that convolutional networks can be substantially deeper, more accurate, and efficient to train if they contain shorter connections between layers close to the input and those close to the output. In this paper, we embrace this observation and introduce the Dense Convolutional Network (DenseNet), which connects each layer to every other layer in a feed-forward fashion. Whereas traditional convolutional networks with L layers have L connections—one between each layer and its subsequent layer—our network has L(L+1) 2 direct connections.\",\n\"short_answer\": \"L(L+1) 2\"\n}",
+    "model: {\n  \"asked\": \"How many direct connections does a DenseNet have?\",\n  \"stated\": \"L(L+1) 2\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What learning rate does Mask R-CNN start with on Cityscapes?",
+   "answerable": true,
+   "keys": [
+    "0.01"
+   ],
+   "file": "maskrcnn.pdf",
+   "result": "wrong answer",
+   "status": "answered",
+   "answer": "0.02",
+   "quote": "We train on 8 GPUs (so effective mini-batch size is 16) for 160k iterations, with a learning rate of 0.02 which is decreased by 10 at the 120k iteration.",
+   "source": "[maskrcnn.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 33.2,
+   "trace": [
+    "model: {\"passage\": \"P7\", \"quote\": \"We train on 8 GPUs (so effective mini-batch size is 16) for 160k iterations, with a learning rate of 0.02 which is decreased by 10 at the 120k iteration.\", \"short_answer\": \"0.02\"}",
+    "model: {\n  \"asked\": \"What learning rate does Mask R-CNN start with on Cityscapes?\",\n  \"stated\": \"0.02\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Why does Grad-CAM apply a ReLU to the combination of feature maps?",
+   "answerable": true,
+   "keys": [
+    "positive"
+   ],
+   "file": "gradcam.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "Grad-CAM applies a ReLU to the linear combination of maps because it is only interested in the features that have a positive influence on the class of interest.",
+   "quote": "2) Notice that this results in a coarse heatmap of the same size as the convolutional feature maps (14 × 14 in the case of last convolutional layers of VGG [52] and AlexNet [33] networks) 3. We apply a ReLU to the linear combination of maps because we are only interested in the features that have a positive influence on the class of interest, i.e. pixels whose intensity should be increased in order to increase yc. Negative pixels are likely to belong to other categories in the image.",
+   "source": "[gradcam.pdf, p. 5]",
+   "quote_confirmed": true,
+   "seconds": 44.8,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"(2) Notice that this results in a coarse heatmap of the same size as the convolutional feature maps (14 × 14 in the case of last convolutional layers of VGG [52] and AlexNet [33] networks) 3. We apply a ReLU to the linear combination of maps because we are only interested in the features that have a positive influence on the class of interest, i.e. pixels whose intensity should be increased in order to increase yc. Negative pixels are likely to belong to other categories in the image.\",\n\"short_answer\": \"Grad-CAM applies a ReLU to the linear combination of maps because it is only interested in the features that have a positive influence on the class of interest.\"\n",
+    "model: {\n  \"asked\": \"Why does Grad-CAM apply a ReLU\",\n  \"stated\": \"it is only interested in the features that have a positive influence on the class of interest\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "On how many image-text pairs was CLIP trained?",
+   "answerable": true,
+   "keys": [
+    "400 million",
+    "400M",
+    "400,000,000"
+   ],
+   "file": "clip.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "400 million",
+   "quote": "Enabled by the large amounts of publicly available data of this form on the internet, we create a new dataset of 400 million (image, text) pairs and demonstrate that a simplified version of ConVIRT trained from scratch, which we call CLIP, for Contrastive Language-Image Pre-training, is an efficient method of learning from natural language supervision.",
+   "source": "[clip.pdf, p. 2]",
+   "quote_confirmed": true,
+   "seconds": 117.4,
+   "trace": [
+    "model: {\"passage\": \"P6\", \"quote\": \"We instead use only a linear projection to map from each encoder’s representation to the multi-modal embedding space. We did not notice a difference in training efficiency between the two versions and speculate that non-linear projections may be co-adapted with details of current image only in self-supervised representation learning methods. We also remove the text transformation function tu from Zhang et al. (2020) which samples a single sentence at uniform from the text since many of the (image, text) pairs in CLIP’s pre-training dataset are only a single sentence. We also simplify the image transformation function tv. A random square crop from resized images is",
+    "model: {\n  \"asked\": \"On how many image-text pairs CLIP was trained on\",\n  \"stated\": \"many of the (image, text) pairs in CLIP’s pre-training dataset are only a single sentence\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n  \"passage\": \"P6\",\n  \"quote\": \"We instead use only a linear projection to map from each encoder’s representation to the multi-modal embedding space. We did not notice a difference in training efficiency between the two versions and speculate that non-linear projections may be co-adapted with details of current image only in self-supervised representation learning methods.\",\n  \"short_answer\": \"many of the (image, text) pairs in CLIP’s pre-training dataset are only a single sentence.\"\n}",
+    "model: {\n  \"asked\": \"On how many image-text pairs CLIP was trained on\",\n  \"stated\": \"many of the (image, text) pairs in CLIP’s pre-training dataset are only a single sentence\",\n  \"verdict\": \"no\"\n}",
+    "model: { \"rewritten\": \"How many image-text pairs were used for CLIP training?\", \"search_terms\": [\"CLIP training data size\"] }",
+    "model: {\n  \"passage\": \"P8\",\n  \"quote\": \"Enabled by the large amounts of publicly available data of this form on the internet, we create a new dataset of 400 million (image, text) pairs and demonstrate that a simplified version of ConVIRT trained from scratch, which we call CLIP, for Contrastive Language-Image Pre-training, is an efficient method of learning from natural language supervision.\",\n  \"short_answer\": \"400 million\"\n}",
+    "model: {\n\"asked\": \"How many image-text pairs were used to train CLIP?\",\n\"stated\": \"400 million\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What COCO AP does RetinaNet reach with the ResNet-101-FPN backbone at 5 fps?",
+   "answerable": true,
+   "keys": [
+    "39.1"
+   ],
+   "file": "focalloss.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 137.1,
+   "trace": [
+    "model: {\n\"passage\": \"P5\",\n\"quote\": \"Results are presented in Table 2 for our RetinaNet-101-800 model trained using scale jitter and for 1.5× longer than the models in Table 1e (giving a 1.3 AP gain).\",\n\"short_answer\": \"RetinaNet reaches a COCO AP of 39.1 with the ResNet-101-FPN backbone at 5 fps.\"\n}",
+    "app: answer text not backed by the passage (numbers ['39.1'], words 100%); the quote is used instead",
+    "model: {\n  \"asked\": \"What COCO AP does RetinaNet reach\",\n  \"stated\": \"Results are presented in Table 2 for our RetinaNet-101-800 model trained using scale jitter and for 1.5× longer than the models in Table 1e (giving a 1.3 AP gain).\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n  \"passage\": \"P5\",\n  \"quote\": \"Results are presented in Table 2 for our RetinaNet-101-800 model trained using scale jitter and for 1.5× longer than the models in Table 1e (giving a 1.3 AP gain).\",\n  \"short_answer\": \"39.1\"\n}",
+    "app: answer text not backed by the passage (numbers ['39.1'], words 100%); the quote is used instead",
+    "model: {\n  \"asked\": \"What COCO AP does RetinaNet reach\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}",
+    "model: { \"rewritten\": \"What COCO AP does RetinaNet achieve with ResNet-101-FPN at 5 fps?\", \"search_terms\": [\"COCO AP\", \"RetinaNet\", \"ResNet-101-FPN\", \"5 fps\"]}",
+    "model: {\n\"passage\": \"P5\",\n\"quote\": \"Mask R-CNN results on the COCO test set. These results are based on ResNet-101 [19], achieving a mask AP of 35.7 and running at 5 fps. Masks are shown in color, and bounding box, category, and confidences are also shown.\",\n\"short_answer\": \"35.7\"\n}",
+    "model: {\n  \"asked\": \"What COCO AP does RetinaNet reach with the ResNet-101-FPN backbone at 5 fps?\",\n  \"stated\": \"achieving a mask AP of 35.7\",\n  \"verdict\": \"no\"\n}",
+    "model: {\"passage\":\"P5\",\"quote\":\"Mask R-CNN results on the COCO test set. These results are based on ResNet-101 [19], achieving a mask AP of 35.7 and running at 5 fps. Masks are shown in color, and bounding box, category, and confidences are also shown.\",\"short_answer\":\"none\"}",
+    "app: answer text not backed by the passage (numbers [], words 0%); the quote is used instead",
+    "model: {\n  \"asked\": \"What COCO AP does RetinaNet reach with the ResNet-101-FPN backbone at 5 fps?\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}"
+   ]
+  },
+  {
+   "question": "On how many Atari games was Double DQN tested?",
+   "answerable": true,
+   "keys": [
+    "49",
+    "57"
+   ],
+   "file": "doubledqn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "57",
+   "quote": "Atlantis Video Pinball Double DQN (tuned) Double DQN DQN Figure 4: Normalized scores on 57 Atari games, tested for 100 episodes per game with human starts. Compared to Mnih et al. (2015), eight games additional games were tested.",
+   "source": "[doubledqn.pdf, p. 6]",
+   "quote_confirmed": true,
+   "seconds": 36.4,
+   "trace": [
+    "model: {\n\"passage\": \"P7\",\n\"quote\": \"Atlantis Video Pinball Double DQN (tuned) Double DQN DQN Figure 4: Normalized scores on 57 Atari games, tested for 100 episodes per game with human starts. Compared to Mnih et al. (2015), eight games additional games were tested.\",\n\"short_answer\": \"57\"\n}",
+    "model: {\n  \"asked\": \"On how many Atari games was Double DQN tested?\",\n  \"stated\": \"57 Atari games\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which programming language was used to write the GUI of XGBoost?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 45.2,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What programming language did XGBoost GUI implementation use?\", \"search_terms\": [\"XGBoost GUI\", \"programming language\", \"GUI implementation\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "How much did it cost in dollars to train RoBERTa?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 91.6,
+   "trace": [
+    "model: {\n\"passage\": \"P3\",\n\"quote\": \"We pretrain our model using 1024 V100 GPUs for approximately one day. Results We present our results in Table 4. When controlling for training data, we observe that RoBERTa provides a large improvement over the originally reported BERTLARGE results, reaffirming the importance of the design choices we explored in Section 4. Next, we combine this data with the three additional datasets described in Section 3.2. We train RoBERTa over the combined data with the same number of training steps as before (100K).\",\n\"short_answer\": \"1024 V100 GPUs for approximately one day\"\n}",
+    "model: {\n  \"asked\": \"How much did it cost to train RoBERTa in dollars?\",\n  \"stated\": \"1024 V100 GPUs for approximately one day\",\n  \"verdict\": \"no\"\n}",
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}",
+    "model: { \"rewritten\": \"Estimate training RoBERTa cost in USD.\", \"search_terms\": [\"RoBERTa training cost\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "How many transformer blocks does DenseNet have?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 113.5,
+   "trace": [
+    "model: {\n\"passage\": \"P6\",\n\"quote\": \"However, both strategies have their limitations, especially in a large-scale and latency-sensitive production scenario. Adapter Layers Introduce Inference Latency There are many variants of adapters. We focus on the original design by Houlsby et al. (2019) which has two adapter layers per Transformer block and a more recent one by Lin et al. (2020) which has only one per block but with an additional LayerNorm (Ba et al., 2016). While one can reduce the overall latency by pruning layers or exploiting multi-task settings (R ̈uckl ́e et al., 2020; Pfeiffer et al., 2021), there is no direct ways to bypass the extra compute in adapter layers. This seems like a non-iss",
+    "model: {\n  \"asked\": \"How many transformer blocks does DenseNet have?\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"P6\",\n\"quote\": \"However, both strategies have their limitations, especially in a large-scale and latency-sensitive production scenario. Adapter Layers Introduce Inference Latency There are many variants of adapters.\",\n\"short_answer\": \"none\"\n}",
+    "app: answer text not backed by the passage (numbers [], words 0%); the quote is used instead",
+    "model: {\n  \"asked\": \"number of transformer blocks in DenseNet\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}",
+    "model: { \"rewritten\": \"How many transformer blocks are present in DenseNet architecture?\", \"search_terms\": [\"DenseNet\", \"transformer blocks\", \"architecture\"]}",
+    "model: {\n\"passage\": \"P7\",\n\"quote\": \"An important difference between DenseNet and existing network architectures is that DenseNet can have very narrow layers, e.g., k = 12. We refer to the hyperparameter k as the growth rate of the network. We show in Section 4 that a relatively small growth rate is sufficient to Layers Output Size DenseNet-121 DenseNet-169 DenseNet-201 DenseNet-264 Convolution 112 × 112 7 × 7 conv, stride 2 Pooling 56 × 56 3 × 3 max pool, stride 2 Dense Block (1)\",\n\"short_answer\": \"1\"\n}",
+    "model: {\n  \"asked\": \"How many transformer blocks does DenseNet have?\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"P7\",\n\"quote\": \"An important difference between DenseNet and existing network architectures is that DenseNet can have very narrow layers, e.g., k = 12. We refer to the hyperparameter k as the growth rate of the network. We show in Section 4 that a relatively small growth rate is sufficient to Layers Output Size DenseNet-121 DenseNet-169 DenseNet-201 DenseNet-264 Convolution 112 × 112 7 × 7 conv, stride 2 Pooling 56 × 56 3 × 3 max pool, stride 2 Dense Block (1)\",\n\"short_answer\": \"1\"\n}",
+    "model: {\n  \"asked\": \"How many transformer blocks does DenseNet have?\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}"
+   ]
+  },
+  {
+   "question": "How well does LoRA work for training Stable Diffusion?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 67.0,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"LoRA's efficacy in training Stable Diffusion models\", \"search_terms\": [\"LoRA\", \"Stable Diffusion\", \"model training\", \"quality assessment\"] }",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What mAP does Faster R-CNN reach on the Open Images dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 63.6,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}",
+    "model: { \"rewritten\": \"Faster R-CNN mAP on Open Images dataset\", \"search_terms\": [\"Faster R-CNN\", \"Open Images\", \"mAP\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "What was the total salary cost of labelling the CLIP dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 80.1,
+   "trace": [
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}",
+    "model: { \"rewritten\": \"Total labor cost for CLIP dataset annotation\", \"search_terms\": [\"CLIP dataset\", \"labelling cost\", \"salary expenditure\"] }",
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}"
+   ]
+  },
+  {
+   "question": "How many parameters does the ELMo image encoder have?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 59.2,
+   "trace": [
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}",
+    "model: { \"rewritten\": \"How many parameters does ELMo image encoder architecture contain?\", \"search_terms\": [\"ELMo\", \"image encoder\", \"parameter count\"]}",
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}"
+   ]
+  },
+  {
+   "question": "How many human players were paid to test Double DQN, and how much?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 52.0,
+   "trace": [
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}",
+    "model: { \"rewritten\": \"How much did human testers earn for Double DQN trials?\", \"search_terms\": [\"payment\", \"human participants\", \"Double DQN\"] }",
+    "model: {\"passage\":\"none\",\"quote\":\"\",\"short_answer\":\"\"}"
+   ]
+  }
+ ],
+ "model_bytes": 1929912432,
+ "memory_bytes": 2168360795
+}

@@ -1,0 +1,331 @@
+{
+ "job": {
+  "id": "qwen3.5_9b-4",
+  "variant": "qwen3.5:9b",
+  "model": "qwen3.5:9b",
+  "settings": [],
+  "shard": 3,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": false
+ },
+ "rows": [
+  {
+   "question": "What size are the convolution filters in the VGG networks?",
+   "answerable": true,
+   "keys": [
+    "3x3",
+    "3 x 3",
+    "3 × 3",
+    "3×3"
+   ],
+   "file": "vgg.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 143.5,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What is the kernel size of convolutional layers in VGG architectures?\",\"search_terms\":[\"VGG\",\"convolutional layer\",\"kernel size\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How much text in total was used to pretrain RoBERTa?",
+   "answerable": true,
+   "keys": [
+    "160GB",
+    "160 GB"
+   ],
+   "file": "roberta.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "160GB",
+   "quote": "In total, we pretrain over 160GB of text.",
+   "source": "[roberta.pdf, p. 7]",
+   "quote_confirmed": true,
+   "seconds": 95.0,
+   "trace": [
+    "model: {\"passage\": \"P1\", \"quote\": \"In total, we pretrain over 160GB of text.\", \"short_answer\": \"160GB\"}",
+    "model: {\n  \"asked\": \"The total amount of text used for RoBERTa pretraining.\",\n  \"stated\": \"The passage states that the model was pretrained over 160GB of text.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many direct connections does a DenseNet with L layers have?",
+   "answerable": true,
+   "keys": [
+    "L(L+1)/2",
+    "L(L+1) 2",
+    "L(L+1)",
+    "L (L+1) / 2"
+   ],
+   "file": "densenet.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "A DenseNet with L layers has L(L+1)/2 direct connections.",
+   "quote": "Whereas traditional convolutional networks with L layers have L connections—one between each layer and its subsequent layer—our network has L(L+1) 2 direct connections.",
+   "source": "[densenet.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 94.7,
+   "trace": [
+    "model: {\n  \"passage\": \"P3\",\n  \"quote\": \"Whereas traditional convolutional networks with L layers have L connections—one between each layer and its subsequent layer—our network has L(L+1) 2 direct connections.\",\n  \"short_answer\": \"A DenseNet with L layers has L(L+1)/2 direct connections.\"\n}",
+    "model: {\n  \"asked\": \"The number of direct connections in a DenseNet with L layers.\",\n  \"stated\": \"A DenseNet with L layers has L(L+1)/2 direct connections.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What learning rate does Mask R-CNN start with on Cityscapes?",
+   "answerable": true,
+   "keys": [
+    "0.01"
+   ],
+   "file": "maskrcnn.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 116.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is Mask R-CNN's initial learning rate on Cityscapes?\",\"search_terms\":[\"Mask R-CNN\",\"Cityscapes\",\"learning rate\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "Why does Grad-CAM apply a ReLU to the combination of feature maps?",
+   "answerable": true,
+   "keys": [
+    "positive"
+   ],
+   "file": "gradcam.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "To focus only on features with a positive influence on the class of interest.",
+   "quote": "We apply a ReLU to the linear combination of maps because we are only interested in the features that have a positive influence on the class of interest, i.e. pixels whose intensity should be increased in order to increase yc.",
+   "source": "[gradcam.pdf, p. 5]",
+   "quote_confirmed": true,
+   "seconds": 98.4,
+   "trace": [
+    "model: {\n  \"passage\": \"P2\",\n  \"quote\": \"We apply a ReLU to the linear combination of maps because we are only interested in the features that have a positive influence on the class of interest, i.e. pixels whose intensity should be increased in order to increase yc.\",\n  \"short_answer\": \"To focus only on features with a positive influence on the class of interest.\"\n}",
+    "model: {\n  \"asked\": \"The reason Grad-CAM applies ReLU to feature maps.\",\n  \"stated\": \"To focus only on features that have a positive influence on the class of interest.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "On how many image-text pairs was CLIP trained?",
+   "answerable": true,
+   "keys": [
+    "400 million",
+    "400M",
+    "400,000,000"
+   ],
+   "file": "clip.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 141.5,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"The provided passages do not state the number of image-text pairs on which CLIP was trained.\"\n}",
+    "model: { \"rewritten\": \"How many image-text pairs were used to train CLIP?\",\"search_terms\":[\"CLIP\",\"training data\",\"image-text pairs\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What COCO AP does RetinaNet reach with the ResNet-101-FPN backbone at 5 fps?",
+   "answerable": true,
+   "keys": [
+    "39.1"
+   ],
+   "file": "focalloss.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "RetinaNet reaches a COCO AP of 39.1 with the ResNet-101-FPN backbone at 5 fps.",
+   "quote": "RetinaNet is efficient and accurate; our best model, based on a ResNet-101- FPN backbone, achieves a COCO test-dev AP of 39.1 while running at 5 fps",
+   "source": "[focalloss.pdf, p. 2]",
+   "quote_confirmed": true,
+   "seconds": 131.3,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"RetinaNet is efficient and accurate; our best model, based on a ResNet-101- FPN backbone, achieves a COCO test-dev AP of 39.1 while running at 5 fps\",\n\"short_answer\": \"RetinaNet reaches a COCO AP of 39.1 with the ResNet-101-FPN backbone at 5 fps.\"\n}",
+    "model: {\n  \"asked\": \"The specific COCO AP score achieved by RetinaNet using a ResNet-101-FPN backbone at 5 frames per second.\",\n  \"stated\": \"The passage states that the best model based on a ResNet-101-FPN backbone achieves a COCO test-dev AP of 39.1 while running at 5 fps.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "On how many Atari games was Double DQN tested?",
+   "answerable": true,
+   "keys": [
+    "49",
+    "57"
+   ],
+   "file": "doubledqn.pdf",
+   "result": "wrong answer",
+   "status": "answered",
+   "answer": "Compared to Mnih et al. (2015), eight games additional games were tested.",
+   "quote": "Compared to Mnih et al. (2015), eight games additional games were tested.",
+   "source": "[doubledqn.pdf, p. 6]",
+   "quote_confirmed": true,
+   "seconds": 86.4,
+   "trace": [
+    "model: {\n  \"passage\": \"P7\",\n  \"quote\": \"Compared to Mnih et al. (2015), eight games additional games were tested.\",\n  \"short_answer\": \"Double DQN was tested on 65 Atari games.\"\n}",
+    "app: answer text not backed by the passage (numbers ['65'], words 100%); the quote is used instead",
+    "model: {\n  \"asked\": \"The number of Atari games Double DQN was tested on.\",\n  \"stated\": \"Double DQN was tested on 57 Atari games.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which programming language was used to write the GUI of XGBoost?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 100.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What language implements XGBoost's graphical user interface?\",\"search_terms\":[\"XGBoost\",\"GUI\",\"programming language\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How much did it cost in dollars to train RoBERTa?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 136.3,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}",
+    "model: { \"rewritten\": \"What was the training cost of RoBERTa in USD?\",\"search_terms\":[\"RoBERTa\",\"training_cost\",\"USD\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many transformer blocks does DenseNet have?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 112.5,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"How many transformer blocks are in DenseNet?\",\"search_terms\":[\"DenseNet\",\"transformer blocks\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How well does LoRA work for training Stable Diffusion?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 123.7,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is LoRA's performance on Stable Diffusion fine-tuning?\",\"search_terms\":[\"LoRA\",\"Stable Diffusion\",\"fine-tuning\",\"performance\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What mAP does Faster R-CNN reach on the Open Images dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 124.8,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What is Faster R-CNN's mAP on Open Images?\",\n  \"search_terms\": [\"Faster R-CNN\", \"Open Images\", \"mAP\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What was the total salary cost of labelling the CLIP dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 144.5,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What were the total labor costs for annotating the CLIP dataset?\",\"search_terms\":[\"CLIP\",\"annotation\",\"labor cost\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many parameters does the ELMo image encoder have?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 130.1,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is the parameter count of the ELMo image encoder?\",\"search_terms\":[\"ELMo\",\"image encoder\",\"parameters\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many human players were paid to test Double DQN, and how much?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 106.6,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"How many human evaluators received compensation for testing Double DQN?\",\"search_terms\":[\"Double DQN\",\"human evaluators\",\"compensation\",\"payment\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  }
+ ],
+ "model_bytes": 6550825550,
+ "memory_bytes": 6276817876
+}

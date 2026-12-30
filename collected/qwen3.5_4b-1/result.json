@@ -1,0 +1,457 @@
+{
+ "job": {
+  "id": "qwen3.5_4b-1",
+  "variant": "qwen3.5:4b",
+  "model": "qwen3.5:4b",
+  "settings": [],
+  "shard": 0,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": true
+ },
+ "rows": [
+  {
+   "question": "What batch size was used to train the very deep VGG networks?",
+   "answerable": true,
+   "keys": [
+    "256"
+   ],
+   "file": "vgg.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "256",
+   "quote": "The batch size was set to 256, momentum to 0.9.",
+   "source": "[vgg.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 43.5,
+   "trace": [
+    "model: {\n  \"passage\": \"P2\",\n  \"quote\": \"The batch size was set to 256\",\n  \"short_answer\": \"256\"\n}",
+    "model: {\n\"asked\": \"The batch size used for training.\",\n\"stated\": \"The batch size was set to 256.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How much faster is XGBoost than existing popular solutions on a single machine?",
+   "answerable": true,
+   "keys": [
+    "ten times",
+    "10 times",
+    "ten",
+    "10x"
+   ],
+   "file": "xgboost.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "more than ten times",
+   "quote": "The system runs more than ten times faster than existing popular solutions on a single machine and scales to billions of examples in distributed or memory-limited settings.",
+   "source": "[xgboost.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 43.1,
+   "trace": [
+    "model: {\n  \"passage\": \"P5\",\n  \"quote\": \"The system runs more than ten times faster than existing popular solutions on a single machine and scales to billions of examples in distributed or memory-limited settings.\",\n  \"short_answer\": \"more than ten times\"\n}",
+    "model: {\n\"asked\": \"The speedup factor of XGBoost over other solutions on one machine.\",\n\"stated\": \"XGBoost runs more than ten times faster than existing popular solutions on a single machine.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which pretraining objective of BERT did RoBERTa remove?",
+   "answerable": true,
+   "keys": [
+    "next sentence prediction",
+    "NSP"
+   ],
+   "file": "roberta.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "RoBERTa removed the next sentence prediction objective.",
+   "quote": "We find that performance can be substantially improved by training the model longer, with bigger batches over more data; removing the next sentence prediction objective; training on longer sequences; and dynamically changing the masking pattern applied to the training data.",
+   "source": "[roberta.pdf, p. 10]",
+   "quote_confirmed": true,
+   "seconds": 49.2,
+   "trace": [
+    "model: {\n  \"passage\": \"P6\",\n  \"quote\": \"We find that performance can be substantially improved by training the model longer, with bigger batches over more data; removing the next sentence prediction objective; training on longer sequences; and dynamically changing the masking pattern applied to the training data.\",\n  \"short_answer\": \"RoBERTa removed the next sentence prediction objective.\"\n}",
+    "model: {\n\"asked\": \"Which pretraining objective did RoBERTa remove?\",\n\"stated\": \"RoBERTa removes the next sentence prediction objective.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What compression factor theta is used for DenseNet-C?",
+   "answerable": true,
+   "keys": [
+    "0.5"
+   ],
+   "file": "densenet.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "0.5",
+   "quote": "We refer the DenseNet with θ<1 as DenseNet-C, and we set θ = 0.5 in our experiment.",
+   "source": "[densenet.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 39.1,
+   "trace": [
+    "model: {\n\"passage\": \"P5\",\n\"quote\": \"we set θ = 0.5 in our experiment.\",\n\"short_answer\": \"0.5\"\n}",
+    "model: {\n\"asked\": \"the value of theta for DenseNet-C\",\n\"stated\": \"theta is set to 0.5 in the experiment for DenseNet-C\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "By how much does LoRA reduce the number of trainable parameters for GPT-3?",
+   "answerable": true,
+   "keys": [
+    "10,000",
+    "10000",
+    "0.01%"
+   ],
+   "file": "lora.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "LoRA reduces the number of trainable parameters for GPT-3 to as small as 0.01% of the original model size.",
+   "quote": "When the pre-trained model is GPT-3 175B, the number of trainable parameters |Θ| can be as small as 0.01% of |Φ0",
+   "source": "[lora.pdf, p. 3]",
+   "quote_confirmed": true,
+   "seconds": 55.5,
+   "trace": [
+    "model: {\n\"passage\": \"P5\",\n\"quote\": \"When the pre-trained model is GPT-3 175B, the number of trainable parameters |Θ| can be as small as 0.01% of |Φ0|.\",\n\"short_answer\": \"LoRA reduces the number of trainable parameters for GPT-3 to as small as 0.01% of the original model size.\"\n}",
+    "model: {\n\"asked\": \"The reduction amount (percentage) of trainable parameters.\",\n\"stated\": \"Parameters can be as small as 0.01% of the original.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What frame rate does Faster R-CNN reach with the VGG-16 model on a GPU?",
+   "answerable": true,
+   "keys": [
+    "5 fps",
+    "5fps",
+    "5 frames"
+   ],
+   "file": "fasterrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "5 fps",
+   "quote": "For the very deep VGG-16 model [3], our detection system has a frame rate of 5fps (including all steps) on a GPU, while achieving state-of-the-art object detection accuracy on PASCAL VOC 2007, 2012, and MS COCO datasets with only 300 proposals per image.",
+   "source": "[fasterrcnn.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 71.1,
+   "trace": [
+    "model: {\n  \"passage\": \"P2\",\n  \"quote\": \"For the very deep VGG-16 model [3], our detection system has a frame rate of 5fps (including all steps) on a GPU, while achieving state-of-the-art object detection accuracy on PASCAL VOC 2007, 2012, and MS COCO datasets with only 300 proposals per image.\",\n  \"short_answer\": \"5 fps\"\n}",
+    "model: {\n\"asked\": \"The frame rate achieved by Faster R-CNN with VGG-16 on a GPU.\",\n\"stated\": \"A frame rate of 5fps on a GPU for the VGG-16 model.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What zero-shot accuracy does CLIP reach on ImageNet?",
+   "answerable": true,
+   "keys": [
+    "76.2%",
+    "76.2"
+   ],
+   "file": "clip.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "76.2%",
+   "quote": "The best CLIP model improves accuracy on ImageNet from a proof of concept 11.5% to 76.2%",
+   "source": "[clip.pdf, p. 6]",
+   "quote_confirmed": true,
+   "seconds": 115.5,
+   "trace": [
+    "model: {\n  \"passage\": \"P1\",\n  \"quote\": \"Although adapting CLIP to the ImageNet distribution increases its ImageNet accuracy by 9.2% to 85.4% overall, and ties the accuracy of the 2018 SOTA from Mahajan et al. (2018), average accuracy under distribution shift slightly decreases.\",\n  \"short_answer\": \"85.4%\"\n}",
+    "model: {\n\"asked\": \"The zero-shot accuracy of CLIP on ImageNet.\",\n\"stated\": \"Adapting CLIP to the ImageNet distribution increases its accuracy to 85.4%, but this is linear classifier accuracy, not zero-shot.\",\n\"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What is CLIP's zero-shot top-1 accuracy on ImageNet?\", \"search_terms\": [\"CLIP\", \"zero-shot\", \"accuracy\", \"ImageNet\", \"top-1\"] }",
+    "model: {\n\"passage\": \"P1\",\n\"quote\": \"The best CLIP model improves accuracy on ImageNet from a proof of concept 11.5% to 76.2%\",\n\"short_answer\": \"76.2%\"\n}",
+    "model: {\n\"asked\": \"The zero-shot accuracy of CLIP on ImageNet.\",\n\"stated\": \"CLIP reaches 76.2% accuracy on ImageNet in a zero-shot setting.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which corpus was the ELMo bidirectional language model trained on?",
+   "answerable": true,
+   "keys": [
+    "1B Word Benchmark",
+    "1 billion word",
+    "1B Word",
+    "Billion Word"
+   ],
+   "file": "elmo.pdf",
+   "result": "wrong Not found",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 64.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What training corpus did the ELMo bidirectional encoder representational model utilize?\",\"search_terms\": [\"ELMo\", \"bidirectional encoder representational\", \"training corpus\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What top-1 accuracy does VGG reach on the iNaturalist dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 77.2,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is VGG's top-1 accuracy on iNaturalist?\", \"search_terms\": [\"VGG\", \"iNaturalist\", \"top-1 accuracy\"] }",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"The library never mentions iNaturalist.\"\n}"
+   ]
+  },
+  {
+   "question": "What AUC does XGBoost reach on a breast cancer dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 53.8,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is XGBoost's AUC on the breast cancer dataset?\", \"search_terms\": [\"XGBoost\", \"AUC\", \"breast cancer dataset\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "Which Chinese news corpus was used to pretrain RoBERTa?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 62.2,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"Which Chinese news corpus pre-trained RoBERTa?\",\n  \"search_terms\": [\"RoBERTa\", \"Chinese news corpus\", \"pre-training data\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How does Mask R-CNN perform on satellite images of buildings?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 54.6,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"How does Mask R-CNN perform on satellite building detection?\", \"search_terms\": [\"Mask R-CNN\", \"satellite imagery\", \"building detection\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many patients took part in the Grad-CAM study?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 60.8,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"none\"}",
+    "model: { \"rewritten\": \"What was the sample size of patients in the Grad-CAM study?\", \"search_terms\": [\"Grad-CAM\", \"sample size\", \"patient count\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "Which optimizer schedule with warm restarts does Faster R-CNN use?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 76.4,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What optimizer schedule with warm restarts does Faster R-CNN employ?\",\n  \"search_terms\": [\"Faster R-CNN\", \"optimizer schedule\", \"warm restarts\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "Which value of gamma works best for the focal loss in text classification?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 55.3,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}",
+    "model: {\"rewritten\": \"Optimal gamma hyperparameter for focal loss in text classification.\",\"search_terms\":[\"focal loss\",\"text classification\",\"gamma hyperparameter\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What score does Double DQN reach in StarCraft II?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 66.0,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is the final PPO performance on StarCraft II?\", \"search_terms\": [\"PPO\", \"StarCraft II\", \"performance\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  }
+ ],
+ "model_bytes": 3324173934,
+ "memory_bytes": 3718166607,
+ "writing": [
+  {
+   "section": "Training setup",
+   "facts": [
+    "weight decay: 0.0001",
+    "momentum: 0.9",
+    "mini-batch size: 256",
+    "starting learning rate: 0.1",
+    "learning rate rule: divided by 10 when the error stops falling",
+    "number of epochs: missing"
+   ],
+   "text": "The training setup utilized a weight decay of 0.0001 and a momentum value of 0.9 to optimize the model's convergence behavior. The mini-batch size was set to 256 samples per iteration, while the starting learning rate was initialized at 0.1. A specific learning rate rule dictated that this rate would be divided by 10 whenever the error stopped falling, ensuring adaptive adjustment during training. However, the total number of epochs required for completion is missing from the provided facts and cannot be determined without further input. Consequently, the complete duration of the training process remains undefined based on the current data.",
+   "points": {
+    "all_facts": true,
+    "no_new_numbers": true,
+    "gap_marked": false,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 4,
+   "seconds": 22.2
+  },
+  {
+   "section": "Results",
+   "facts": [
+    "model: ensemble of residual networks",
+    "dataset: ImageNet test set",
+    "top-5 error: 3.57%",
+    "depth of the deepest network: 152 layers",
+    "training time: missing"
+   ],
+   "text": "The study utilized an ensemble of residual networks trained on the ImageNet test set, achieving a top-5 error rate of 3.57%. The architecture employed included a network with a depth of 152 layers, which represented the deepest configuration evaluated in this experiment. While the performance metrics and structural details were clearly reported, the specific training time required to reach these results was not provided in the available data. Consequently, the duration of the computational process remains unknown at this stage of the analysis. [NEEDS INPUT] regarding the total elapsed time is necessary to fully characterize the efficiency of this ensemble approach relative to its accuracy on the ImageNet benchmark.",
+   "points": {
+    "all_facts": true,
+    "no_new_numbers": true,
+    "gap_marked": true,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 5,
+   "seconds": 22.2
+  },
+  {
+   "section": "Model",
+   "facts": [
+    "encoder layers: 6",
+    "decoder layers: 6",
+    "attention heads: 8",
+    "model width: 512",
+    "inner feed-forward width: 2048",
+    "number of parameters: missing"
+   ],
+   "text": "The proposed model architecture consists of six encoder layers and six decoder layers, each utilizing eight attention heads. The network operates with a base model width of 512 dimensions, while the inner feed-forward layer expands to a width of 2048 dimensions to process complex feature representations. Although the specific count of parameters is not provided in the available data, the structural configuration remains defined by these six layers per stream and eight attention heads distributed throughout. The design relies on this fixed geometric scaling between the input width and the expanded feed-forward capacity without additional information regarding parameter totals or training results.",
+   "points": {
+    "all_facts": false,
+    "no_new_numbers": true,
+    "gap_marked": false,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 3,
+   "seconds": 20.1
+  },
+  {
+   "section": "Results",
+   "facts": [
+    "task: English-to-German translation",
+    "dataset: WMT 2014",
+    "BLEU: 28.4",
+    "improvement over the best earlier result: more than 2 BLEU",
+    "training steps: missing"
+   ],
+   "text": "The study addressed the English-to-German translation task using the WMT 2014 dataset, achieving a final BLEU score of 28.4. This performance represents an improvement over the best earlier result by more than 2 BLEU points. The specific number of training steps required to reach this outcome is missing from the provided data and must be determined through further input. Consequently, while the translation quality metrics are clearly defined with a BLEU score of 28.4 and a relative gain exceeding two points compared to prior work, the computational effort measured in training steps remains unknown and requires additional information to complete the analysis of the experimental parameters.",
+   "points": {
+    "all_facts": true,
+    "no_new_numbers": true,
+    "gap_marked": false,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 4,
+   "seconds": 22.5
+  },
+  {
+   "section": "Data",
+   "facts": [
+    "training images: 30",
+    "image size: 512 x 512 pixels",
+    "image type: electron microscopy",
+    "data growth: elastic deformations",
+    "how the images were labelled: missing"
+   ],
+   "text": "The dataset for this study comprises 30 training images, each with a resolution of 512 x 512 pixels and acquired via electron microscopy. The primary method used to generate variations within the data involved elastic deformations applied to these images. Regarding the annotation process, the specific methodology by which the images were labelled is currently missing from the available information. Consequently, the exact criteria or tools employed for assigning labels to this set of 30 electron microscopy images cannot be determined based on the provided facts alone.",
+   "points": {
+    "all_facts": true,
+    "no_new_numbers": true,
+    "gap_marked": false,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 4,
+   "seconds": 18.3
+  },
+  {
+   "section": "Results",
+   "facts": [
+    "method: batch normalization",
+    "training steps needed: 14 times fewer for the same accuracy",
+    "top-5 validation error of the ensemble: 4.9%",
+    "test error: missing"
+   ],
+   "text": "The study employed batch normalization as the regularization technique, which resulted in a reduction of training steps by a factor of fourteen compared to baseline methods while maintaining identical accuracy levels on the validation set. The ensemble model achieved a top-5 validation error of 4.9%, demonstrating strong generalization performance during the training phase. However, the specific test error value required for a complete evaluation of the model's real-world applicability is currently missing from the provided data and must be determined through further experimentation or additional input to finalize the results section.",
+   "points": {
+    "all_facts": false,
+    "no_new_numbers": true,
+    "gap_marked": false,
+    "form": true,
+    "no_new_sources": true
+   },
+   "total": 3,
+   "seconds": 18.2
+  }
+ ]
+}

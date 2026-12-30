@@ -1,0 +1,336 @@
+{
+ "job": {
+  "id": "qwen3.5_9b-2",
+  "variant": "qwen3.5:9b",
+  "model": "qwen3.5:9b",
+  "settings": [],
+  "shard": 1,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": false
+ },
+ "rows": [
+  {
+   "question": "What dropout ratio did the VGG authors use for the fully connected layers?",
+   "answerable": true,
+   "keys": [
+    "0.5"
+   ],
+   "file": "vgg.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The VGG authors used a dropout ratio of 0.5 for the first two fully-connected layers.",
+   "quote": "The training was regularised by weight decay (the L2 penalty multiplier set to 5·10−4) and dropout regularisation for the first two fully-connected layers (dropout ratio set to 0.5).",
+   "source": "[vgg.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 115.4,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"The training was regularised by weight decay (the L2 penalty multiplier set to 5·10−4) and dropout regularisation for the first two fully-connected layers (dropout ratio set to 0.5).\",\n\"short_answer\": \"The VGG authors used a dropout ratio of 0.5 for the first two fully-connected layers.\"\n}",
+    "model: {\n  \"asked\": \"dropout ratio for fully connected layers in VGG\",\n  \"stated\": \"dropout ratio set to 0.5 for the first two fully-connected layers\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many examples does the Criteo dataset have in the XGBoost paper?",
+   "answerable": true,
+   "keys": [
+    "1.7 billion"
+   ],
+   "file": "xgboost.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The Criteo dataset has 1.7 billion examples.",
+   "quote": "Criteo 1.7 B 67 Click through rate prediction",
+   "source": "[xgboost.pdf, p. 8]",
+   "quote_confirmed": true,
+   "seconds": 241.1,
+   "trace": [
+    "model: {\n  \"passage\": \"P1\",\n  \"quote\": \"XGBoost can process the entire dataset using as little as four machines, and scales smoothly by utilizing more available resources.\",\n  \"short_answer\": \"The passage mentions a 'full 1.7 billion dataset' but does not explicitly state the total number of examples in the Criteo dataset.\"\n}",
+    "model: {\n  \"asked\": \"The specific number of examples in the Criteo dataset.\",\n  \"stated\": \"The passage mentions a 'full 1.7 billion dataset' but does not explicitly state the total number of examples.\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"P1\",\n\"quote\": \"XGBoost can process the entire dataset using as little as four machines, and scales smoothly by utilizing more available resources.\",\n\"short_answer\": \"none\"\n}",
+    "app: answer text not backed by the passage (numbers [], words 0%); the quote is used instead",
+    "model: {\n  \"asked\": \"The number of examples in the Criteo dataset mentioned in the XGBoost paper.\",\n  \"stated\": \"nothing\",\n  \"verdict\": \"no\"\n}",
+    "model: { \"rewritten\": \"What is the example count of the Criteo dataset in the XGBoost paper?\",\"search_terms\":[\"Criteo\",\"XGBoost\",\"dataset size\"]}",
+    "model: {\"passage\": \"P8\", \"quote\": \"Criteo 1.7 B 67 Click through rate prediction\", \"short_answer\": \"The Criteo dataset has 1.7 billion examples.\"}",
+    "model: {\n  \"asked\": \"The number of examples in the Criteo dataset according to the XGBoost paper.\",\n  \"stated\": \"The passage states that the Criteo dataset has 1.7 B (billion) examples.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which GPUs were used to train RoBERTa?",
+   "answerable": true,
+   "keys": [
+    "V100"
+   ],
+   "file": "roberta.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "Nvidia V100 GPUs",
+   "quote": "We train with mixed precision floating point arithmetic on DGX-1 machines, each with 8 × 32GB Nvidia V100 GPUs interconnected by Infiniband (Micikevicius et al., 2018).",
+   "source": "[roberta.pdf, p. 3]",
+   "quote_confirmed": true,
+   "seconds": 122.3,
+   "trace": [
+    "model: {\n  \"passage\": \"P7\",\n  \"quote\": \"We train with mixed precision floating point arithmetic on DGX-1 machines, each with 8 × 32GB Nvidia V100 GPUs interconnected by Infiniband (Micikevicius et al., 2018).\",\n  \"short_answer\": \"Nvidia V100 GPUs\"\n}",
+    "model: {\n  \"asked\": \"Which specific GPUs were used for training RoBERTa\",\n  \"stated\": \"The passage states that the model was trained on DGX-1 machines with 8 x 32GB Nvidia V100 GPUs\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "At what speed does Mask R-CNN run?",
+   "answerable": true,
+   "keys": [
+    "5 fps",
+    "200ms",
+    "200 ms",
+    "5 frames"
+   ],
+   "file": "maskrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "fork.95 Figure 2. Mask R-CNN results on the COCO test set. These results are based on ResNet-101 [19], achieving a mask AP of 35.7 and running at 5 fps.",
+   "quote": "fork.95 Figure 2. Mask R-CNN results on the COCO test set. These results are based on ResNet-101 [19], achieving a mask AP of 35.7 and running at 5 fps.",
+   "source": "[maskrcnn.pdf, p. 2]",
+   "quote_confirmed": true,
+   "seconds": 105.3,
+   "trace": [
+    "model: {\n\"passage\": \"P1\",\n\"quote\": \"fork.95 Figure 2. Mask R-CNN results on the COCO test set. These results are based on ResNet-101 [19], achieving a mask AP of 35.7 and running at 5 fps.\",\n\"short_answer\": \"Mask R-CNN runs at 5 fps.\"\n}",
+    "app: answer text not backed by the passage (numbers [], words 33%); the quote is used instead",
+    "model: {\n  \"asked\": \"The speed at which Mask R-CNN runs.\",\n  \"stated\": \"Mask R-CNN runs at 5 fps.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "By what factor does LoRA reduce the GPU memory requirement?",
+   "answerable": true,
+   "keys": [
+    "3",
+    "three",
+    "3x",
+    "2/3"
+   ],
+   "file": "lora.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "LoRA reduces the GPU memory requirement by 3 times.",
+   "quote": "Compared to GPT-3 175B fine-tuned with Adam, LoRA can reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times.",
+   "source": "[lora.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 116.3,
+   "trace": [
+    "model: {\n  \"passage\": \"P5\",\n  \"quote\": \"Compared to GPT-3 175B fine-tuned with Adam, LoRA can reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times.\",\n  \"short_answer\": \"LoRA reduces the GPU memory requirement by 3 times.\"\n}",
+    "model: {\n  \"asked\": \"The factor by which LoRA reduces GPU memory requirements.\",\n  \"stated\": \"LoRA reduces the GPU memory requirement by 3 times compared to full fine-tuning with Adam.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What IoU overlap makes an anchor a positive example in the region proposal network?",
+   "answerable": true,
+   "keys": [
+    "0.7",
+    "higher than 0.7"
+   ],
+   "file": "fasterrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "An anchor is positive if it has the highest IoU overlap with a ground-truth box or an IoU overlap higher than 0.7 with any ground-truth box.",
+   "quote": "We assign a positive label to two kinds of anchors: (i) the anchor/anchors with the highest Intersection-over-Union (IoU) overlap with a ground-truth box, or (ii) an anchor that has an IoU overlap higher than 0.7 with any ground-truth box.",
+   "source": "[fasterrcnn.pdf, pp. 4-5]",
+   "quote_confirmed": true,
+   "seconds": 100.1,
+   "trace": [
+    "model: {\n  \"passage\": \"P4\",\n  \"quote\": \"We assign a positive label to two kinds of anchors: (i) the anchor/anchors with the highest Intersection-over-Union (IoU) overlap with a ground-truth box, or (ii) an anchor that has an IoU overlap higher than 0.7 with any ground-truth box.\",\n  \"short_answer\": \"An anchor is positive if it has the highest IoU overlap with a ground-truth box or an IoU overlap higher than 0.7 with any ground-truth box.\"\n}",
+    "model: {\n  \"asked\": \"The specific IoU threshold that defines a positive anchor in RPN.\",\n  \"stated\": \"An anchor is positive if it has the highest IoU overlap with a ground-truth box or an IoU overlap higher than 0.7 with any ground-truth box.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "Which value of gamma works best for the focal loss?",
+   "answerable": true,
+   "keys": [
+    "2"
+   ],
+   "file": "focalloss.pdf",
+   "result": "wrong answer",
+   "status": "answered",
+   "answer": "The value of gamma that works best is 2.0.",
+   "quote": "We use γ = 2.0 with α = .25 for all experiments but α = .5 works nearly as well (.4 AP lower).",
+   "source": "[focalloss.pdf, p. 7]",
+   "quote_confirmed": true,
+   "seconds": 97.2,
+   "trace": [
+    "model: {\n  \"passage\": \"P6\",\n  \"quote\": \"We use γ = 2.0 with α = .25 for all experiments but α = .5 works nearly as well (.4 AP lower).\",\n  \"short_answer\": \"The value of gamma that works best is 2.0.\"\n}",
+    "model: {\n  \"asked\": \"The specific value of gamma that yields the best performance for focal loss.\",\n  \"stated\": \"The passage states that the authors use gamma = 2.0 for all experiments and analyze a model trained with gamma = 2.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many units and projection dimensions do the LSTM layers of the final ELMo model have?",
+   "answerable": true,
+   "keys": [
+    "4096"
+   ],
+   "file": "elmo.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The LSTM layers have 4096 units and 512 projection dimensions.",
+   "quote": "The final model uses L = 2 biLSTM layers with 4096 units and 512 dimension projections and a residual connection from the first to second layer.",
+   "source": "[elmo.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 335.3,
+   "trace": [
+    "model: {\n  \"passage\": \"P8\",\n  \"quote\": \"Words are represented using a concatenation of 100 dimensional vector representations, initialized using GloVe (Pennington et al., 2014) and a binary, per-word predicate feature, represented using an 100 dimensional em- 3A comprehensive comparison can be found at https: //nlp.stanford.edu/projects/snli/ bedding. This 200 dimensional token representation is then passed through an 8 layer \\\"interleaved\\\" biLSTM with a 300 dimensional hidden size, in which the directions of the LSTM layers alternate per layer.\",\n  \"short_answer\": \"The LSTM layers have 300 units and projection dimensions.\"\n}",
+    "model: {\n  \"asked\": \"The number of units and projection dimensions in the LSTM layers of the final ELMo model.\",\n  \"stated\": \"The passage describes an interleaved biLSTM with a 300 dimensional hidden size, but it does not mention 'ELMo' or confirm this is the 'final' ELMo model.\",\n  \"verdict\": \"no\"\n}",
+    "model: {\n  \"passage\": \"P8\",\n  \"quote\": \"This deep LSTM uses Highway connections (Srivastava et al., 2015) between layers and variational recurrent dropout (Gal and Ghahramani, 2016). This deep representation is then projected using a final dense layer followed by a softmax activation to form a distribution over all possible tags.\",\n  \"short_answer\": \"The LSTM layers have 300 units and the model projects to a distribution over all possible tags.\"\n}",
+    "model: {\n  \"asked\": \"The number of units and projection dimensions in the LSTM layers of the final ELMo model.\",\n  \"stated\": \"The passage describes an interleaved biLSTM with a 300 dimensional hidden size but does not mention 'units' or 'projection dimensions' specifically for the final ELMo model, nor does it confirm this 8\",\"verdict\": \"no\"\n}",
+    "model: {\n  \"rewritten\": \"What are the hidden size and projection dimension of the final ELMo LSTM layers?\",\n  \"search_terms\": [\"ELMo\", \"LSTM\", \"hidden_size\", \"projection_dimension\"]\n}",
+    "model: {\n  \"passage\": \"P1\",\n  \"quote\": \"The final model uses L = 2 biLSTM layers with 4096 units and 512 dimension projections and a residual connection from the first to second layer.\",\n  \"short_answer\": \"The LSTM layers have 4096 units and 512 projection dimensions.\"\n}",
+    "model: {\n  \"asked\": \"The number of units and projection dimensions in the LSTM layers of the final ELMo model.\",\n  \"stated\": \"The passage states that the final model uses biLSTM layers with 4096 units and 512 dimension projections.\",\n  \"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How much electricity did training the VGG networks use?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 136.8,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What was the energy consumption for training VGG networks?\",\"search_terms\":[\"VGG\",\"energy consumption\",\"training cost\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many attention heads does XGBoost use?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 120.0,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}",
+    "model: { \"rewritten\": \"How many attention heads does XGBoost employ?\",\"search_terms\":[\"XGBoost\",\"attention heads\"]}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What accuracy does DenseNet reach on the Stanford Dogs dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 143.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is DenseNet's top-1 accuracy on the Stanford Dogs dataset?\",\"search_terms\":[\"DenseNet\",\"Stanford Dogs\",\"accuracy\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What accuracy does Mask R-CNN reach on 3D point clouds?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 139.6,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What is Mask R-CNN's mAP on 3D point cloud segmentation?\",\n  \"search_terms\": [\"Mask R-CNN\", \"3D point cloud\", \"mAP\", \"segmentation\"]\n}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What localization error does Grad-CAM reach on chest X-ray images?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 141.8,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is Grad-CAM's localization error on chest X-rays?\",\"search_terms\":[\"Grad-CAM\",\"localization error\",\"chest X-ray\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What accuracy does CLIP reach on Arabic captions?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 162.7,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is CLIP's captioning accuracy on Arabic?\",\"search_terms\":[\"CLIP\",\"Arabic\",\"captioning\",\"accuracy\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How many hours of driving video was RetinaNet trained on?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 179.2,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What dataset duration in hours did RetinaNet training utilize?\",\"search_terms\":[\"RetinaNet\",\"training data\",\"hours\",\"driving video\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "How does Double DQN perform when it controls a real robot arm?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 128.7,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"How does Double DQN control a real robotic arm?\",\n  \"search_terms\": [\"Double DQN\", \"robotic arm\", \"control\"]\n}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"\"\n}"
+   ]
+  }
+ ],
+ "model_bytes": 6550825550,
+ "memory_bytes": 6187856689
+}

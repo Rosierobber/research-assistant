@@ -1,0 +1,337 @@
+{
+ "job": {
+  "id": "qwen3.5_4b-5",
+  "variant": "qwen3.5:4b",
+  "model": "qwen3.5:4b",
+  "settings": [],
+  "shard": 4,
+  "shards": 5,
+  "questions": [
+   "eval/questions_stage_a_final.json"
+  ],
+  "papers": [
+   "final"
+  ],
+  "writing": false
+ },
+ "rows": [
+  {
+   "question": "How many of the 29 Kaggle challenge winning solutions used XGBoost?",
+   "answerable": true,
+   "keys": [
+    "17",
+    "seventeen"
+   ],
+   "file": "xgboost.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "17",
+   "quote": "Among the 29 challenge winning solutions 3 published at Kaggle’s blog during 2015, 17 solutions used XGBoost.",
+   "source": "[xgboost.pdf, p. 1]",
+   "quote_confirmed": true,
+   "seconds": 81.8,
+   "trace": [
+    "model: {\n\"passage\": \"P1\",\n\"quote\": \"Among the 29 challenge winning solutions 3 published at Kaggle's blog during 2015, 17 solutions used XGBoost.\",\n\"short_answer\": \"17\"\n}",
+    "model: {\n\"asked\": \"The number of Kaggle winning solutions using XGBoost.\",\n\"stated\": \"17 solutions used XGBoost.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What size is the CC-News dataset that RoBERTa was trained on?",
+   "answerable": true,
+   "keys": [
+    "76GB",
+    "76 GB",
+    "63 million",
+    "63M"
+   ],
+   "file": "roberta.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "76GB",
+   "quote": "The data contains 63 million English news articles crawled between September 2016 and February 2019. (76GB after filtering).",
+   "source": "[roberta.pdf, p. 3]",
+   "quote_confirmed": true,
+   "seconds": 94.0,
+   "trace": [
+    "model: {\n\"passage\": \"P2\",\n\"quote\": \"The data contains 63 million English news articles crawled between September 2016 and February 2019. (76GB after filtering).\",\n\"short_answer\": \"76GB\"\n}",
+    "model: {\n\"asked\": \"The size of the CC-News dataset.\",\n\"stated\": \"76GB after filtering\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "For how many epochs were the DenseNets trained on CIFAR and SVHN?",
+   "answerable": true,
+   "keys": [
+    "300",
+    "40"
+   ],
+   "file": "densenet.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "CIFAR: 300 epochs; SVHN: 40 epochs.",
+   "quote": "On CIFAR and SVHN we train using batch size 64 for 300 and 40 epochs, respectively.",
+   "source": "[densenet.pdf, p. 5]",
+   "quote_confirmed": true,
+   "seconds": 87.8,
+   "trace": [
+    "model: {\n  \"passage\": \"P4\",\n  \"quote\": \"On CIFAR and SVHN we train using batch size 64 for 300 and 40 epochs, respectively.\",\n  \"short_answer\": \"CIFAR: 300 epochs; SVHN: 40 epochs.\"\n}",
+    "model: {\n\"asked\": \"Number of training epochs for DenseNets on CIFAR and SVHN.\",\n\"stated\": \"CIFAR: 300 epochs; SVHN: 40 epochs.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How long does it take to train Mask R-CNN on COCO?",
+   "answerable": true,
+   "keys": [
+    "one to two days",
+    "32 hours",
+    "44 hours",
+    "1 to 2 days",
+    "1-2 days"
+   ],
+   "file": "maskrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "32 hours with ResNet-50-FPN or 44 hours with ResNet-101-FPN.",
+   "quote": "Training with ResNet-50-FPN on COCO trainval35k takes 32 hours in our synchronized 8-GPU implementation (0.72s per 16- image mini-batch), and 44 hours with ResNet-101-FPN.",
+   "source": "[maskrcnn.pdf, p. 7]",
+   "quote_confirmed": true,
+   "seconds": 110.4,
+   "trace": [
+    "model: {\n\"passage\": \"P3\",\n\"quote\": \"Training with ResNet-50-FPN on COCO trainval35k takes 32 hours in our synchronized 8-GPU implementation (0.72s per 16-image mini-batch), and 44 hours with ResNet-101-FPN.\",\n\"short_answer\": \"32 hours with ResNet-50-FPN or 44 hours with ResNet-101-FPN.\"\n}",
+    "model: {\n\"asked\": \"Training time for Mask R-CNN on COCO.\",\n\"stated\": \"32 hours (ResNet-50) and 44 hours (ResNet-101).\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How many anchors per position does Faster R-CNN use by default?",
+   "answerable": true,
+   "keys": [
+    "9",
+    "nine",
+    "k = 9"
+   ],
+   "file": "fasterrcnn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "Faster R-CNN uses 9 anchors per position by default.",
+   "quote": "By default we use 3 scales and 3 aspect ratios, yielding k = 9 anchors at each sliding position.",
+   "source": "[fasterrcnn.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 84.2,
+   "trace": [
+    "model: {\n  \"passage\": \"P4\",\n  \"quote\": \"By default we use 3 scales and 3 aspect ratios, yielding k = 9 anchors at each sliding position.\",\n  \"short_answer\": \"Faster R-CNN uses 9 anchors per position by default.\"\n}",
+    "model: {\n\"asked\": \"The number of anchors per position in Faster R-CNN by default.\",\n\"stated\": \"By default we use 3 scales and 3 aspect ratios, yielding k = 9 anchors at each sliding position.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How long did the largest vision transformer take to train in the CLIP paper?",
+   "answerable": true,
+   "keys": [
+    "12 days"
+   ],
+   "file": "clip.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "12 days",
+   "quote": "The largest ResNet model, RN50x64, took 18 days to train on 592 V100 GPUs while the largest Vision Transformer took 12 days on 256 V100 GPUs.",
+   "source": "[clip.pdf, p. 5]",
+   "quote_confirmed": true,
+   "seconds": 120.2,
+   "trace": [
+    "model: {\n  \"passage\": \"P1\",\n  \"quote\": \"The largest ResNet model, RN50x64, took 18 days to train on 592 V100 GPUs while the largest Vision Transformer took 12 days on 256 V100 GPUs.\",\n  \"short_answer\": \"12 days\"\n}",
+    "model: {\n\"asked\": \"Training duration of the largest Vision Transformer in CLIP.\",\n\"stated\": \"The largest Vision Transformer took 12 days to train on 256 V100 GPUs.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "What non-maximum suppression threshold does RetinaNet use?",
+   "answerable": true,
+   "keys": [
+    "0.5",
+    ".5"
+   ],
+   "file": "focalloss.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "RetinaNet uses a non-maximum suppression threshold of 0.5.",
+   "quote": "The top predictions from all levels are merged and non-maximum suppression with a threshold of 0.5 is applied to yield the final detections.",
+   "source": "[focalloss.pdf, p. 5]",
+   "quote_confirmed": true,
+   "seconds": 252.7,
+   "trace": [
+    "model: {\n  \"passage\": \"P6\",\n  \"quote\": \"To improve speed, we only decode box predictions from at most 1k top-scoring predictions per FPN level, after thresholding detector confidence at 0.05.\",\n  \"short_answer\": \"0.05\"\n}",
+    "model: {\n\"asked\": \"the non-maximum suppression threshold used by RetinaNet\",\n\"stated\": \"thresholding detector confidence at 0.05\",\n\"verdict\": \"no\"\n}",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}",
+    "model: {\n  \"rewritten\": \"What is the NMS threshold in RetinaNet?\",\n  \"search_terms\": [\"RetinaNet\", \"non-maximum suppression\", \"NMS threshold\"]\n}",
+    "model: {\n\"passage\": \"P8\",\n\"quote\": \"The top predictions from all levels are merged and non-maximum suppression with a threshold of 0.5 is applied to yield the final detections.\",\n\"short_answer\": \"RetinaNet uses a non-maximum suppression threshold of 0.5.\"\n}",
+    "model: {\n\"asked\": \"What NMS threshold does RetinaNet use?\",\n\"stated\": \"RetinaNet uses an NMS threshold of 0.5.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How long is the network trained on each Atari game?",
+   "answerable": true,
+   "keys": [
+    "200M frames",
+    "200 million frames",
+    "1 week",
+    "one week",
+    "200M"
+   ],
+   "file": "doubledqn.pdf",
+   "result": "right",
+   "status": "answered",
+   "answer": "The network is trained for 200M frames, or approximately 1 week.",
+   "quote": "On each game, the network is trained on a single GPU for 200M frames, or approximately 1 week.",
+   "source": "[doubledqn.pdf, p. 4]",
+   "quote_confirmed": true,
+   "seconds": 94.9,
+   "trace": [
+    "model: {\n  \"passage\": \"P6\",\n  \"quote\": \"On each game, the network is trained on a single GPU for 200M frames, or approximately 1 week.\",\n  \"short_answer\": \"The network is trained for 200M frames, or approximately 1 week.\"\n}",
+    "model: {\n\"asked\": \"Training duration per game\",\n\"stated\": \"The network is trained on a single GPU for 200M frames, or approximately 1 week.\",\n\"verdict\": \"yes\"\n}"
+   ]
+  },
+  {
+   "question": "How does XGBoost compare with CatBoost?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 120.4,
+   "trace": [
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"The library never mentions CatBoost.\"\n}",
+    "model: { \"rewritten\": \"How do XGBoost and CatBoost compare in predictive performance?\", \"search_terms\": [\"XGBoost\", \"CatBoost\", \"predictive performance\", \"comparison\"] }",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"The library never mentions CatBoost.\"\n}"
+   ]
+  },
+  {
+   "question": "What BLEU score does RoBERTa reach on English to French translation?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 151.2,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What is RoBERTa's BLEU score for EN-FR translation?\", \"search_terms\": [\"RoBERTa\", \"BLEU\", \"EN-FR\", \"translation\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "What Dice score does Mask R-CNN reach on brain tumour segmentation?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 142.4,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: { \"rewritten\": \"What is the Dice score of Mask R-CNN for brain tumor segmentation?\", \"search_terms\": [\"Mask R-CNN\", \"Dice score\", \"brain tumor segmentation\"] }",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "Which rank did the authors use when applying LoRA to LLaMA?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 181.5,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}",
+    "model: { \"rewritten\": \"What LoRA rank was applied to LLaMA?\", \"search_terms\": [\"LoRA\", \"LLaMA\", \"rank\", \"adapter\"] }",
+    "model: {\n\"passage\": \"none\",\n\"quote\": \"\",\n\"short_answer\": \"none\"\n}"
+   ]
+  },
+  {
+   "question": "How much memory does Faster R-CNN need on an embedded device?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 142.6,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}",
+    "model: {\n  \"rewritten\": \"What is the RAM footprint of Faster R-CNN on embedded hardware?\",\n  \"search_terms\": [\"Faster R-CNN\", \"RAM footprint\", \"embedded hardware\", \"memory requirements\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What AP does RetinaNet reach on the KITTI driving dataset?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 209.7,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"none\"}",
+    "model: { \"rewritten\": \"What is RetinaNet's mAP on the KITTI dataset?\", \"search_terms\": [\"RetinaNet\", \"KITTI\", \"mAP\", \"object detection\"] }",
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}"
+   ]
+  },
+  {
+   "question": "Which speech corpus was used to train ELMo?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 150.9,
+   "trace": [
+    "model: {\"passage\": \"none\", \"quote\": \"\", \"short_answer\": \"\"}",
+    "model: {\n  \"rewritten\": \"What dataset trained the Elmo model?\",\"search_terms\": [\"Elmo\", \"dataset\", \"training data\"]\n}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"\"\n}"
+   ]
+  },
+  {
+   "question": "What is the learning rate of the Vision Mamba model?",
+   "answerable": false,
+   "keys": null,
+   "file": null,
+   "result": "right",
+   "status": "not_found",
+   "answer": "Not found",
+   "quote": "",
+   "source": "",
+   "quote_confirmed": null,
+   "seconds": 191.9,
+   "trace": [
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}",
+    "model: {\"rewritten\": \"What is the Vision Mamba optimizer's learning rate?\",\"search_terms\": [\"Vision Mamba\", \"learning rate\", \"optimizer\"]}",
+    "model: {\n  \"passage\": \"none\",\n  \"quote\": \"\",\n  \"short_answer\": \"none\"\n}"
+   ]
+  }
+ ],
+ "model_bytes": 3324173934,
+ "memory_bytes": 3146734631
+}
