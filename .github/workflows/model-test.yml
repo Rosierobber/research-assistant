@@ -12,7 +12,7 @@ jobs:
     outputs:
       jobs: ${{ steps.p.outputs.jobs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: p
         run: python3 eval/model_test_jobs.py >> "$GITHUB_OUTPUT"
   ask:
@@ -26,9 +26,9 @@ jobs:
     env:
       JOB: ${{ toJson(matrix.job) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11", cache: pip }
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.11" }
       - run: bash .devcontainer/install.sh
       - run: python -m eval.model_test_run
       - uses: actions/upload-artifact@v4
@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with: { path: collected }
       - run: |

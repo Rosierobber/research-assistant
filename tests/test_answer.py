@@ -27,7 +27,7 @@ class Model:
 
     def generate_json(self, system, prompt, schema, max_tokens=400):
         self.prompts.append((system, prompt))
-        r = self.replies.pop(0) if self.replies else {"passage": "none", "quote": "", "answer": ""}
+        r = self.replies.pop(0) if self.replies else {"passage": "none", "quote": "", "short_answer": ""}
         if isinstance(r, Exception):
             raise r
         return r if isinstance(r, str) else json.dumps(r)
@@ -39,7 +39,7 @@ Q = "What weight decay is used for training?"
 
 
 def pick(quote=DECAY, answer="The weight decay is 0.0001.", passage="P1"):
-    return {"passage": passage, "quote": quote, "answer": answer}
+    return {"passage": passage, "quote": quote, "short_answer": answer}
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_answer_has_a_confirmed_quote_and_page(lib):
         ("answered", "The weight decay is 0.0001.", DECAY, 1, "[resnet.pdf, p. 1]")
 
 
-@pytest.mark.parametrize("bare", ["[P1]", "P1", '{"passage": "P1", "quote": "", "answer": ""}', "[P1] [P1]"])
+@pytest.mark.parametrize("bare", ["[P1]", "P1", '{"passage": "P1", "quote": "", "short_answer": ""}', "[P1] [P1]"])
 def test_the_p3_bug_a_bare_passage_id_is_asked_again(lib, bare):
     a, m = run(lib, bare, pick(), YES)
     assert a.status == "answered" and a.quote == DECAY
@@ -95,8 +95,20 @@ def test_second_check_can_reject(lib):
     assert a.status == "not_found"
 
 
+def test_rejected_quote_leads_to_another_look_at_the_same_passages(lib):
+    other = "The learning rate starts from 0.1 and is divided by 10."
+    a, m = run(lib, pick(other, "It is 0.1."), NO, pick(), YES)
+    assert a.status == "answered" and a.quote == DECAY
+    assert other in m.prompts[2][1].split("Question:")[1]
+
+
+def test_a_bare_number_is_an_answer(lib):
+    a, _ = run(lib, pick(answer="0.0001"), YES)
+    assert a.text == "0.0001"
+
+
 def test_second_try_searches_with_other_words(lib):
-    a, m = run(lib, {"passage": "none", "quote": "", "answer": ""}, {"rewritten": "weight decay value", "search_terms": []})
+    a, m = run(lib, {"passage": "none", "quote": "", "short_answer": ""}, {"rewritten": "weight decay value", "search_terms": []})
     assert a.status == "not_found" and "Rewrite the question" in m.prompts[1][0]
 
 

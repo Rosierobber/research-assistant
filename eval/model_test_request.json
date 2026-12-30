@@ -1,15 +1,30 @@
 {
-  "note": "Tuning run on old questions (rounds 1 and 2). Not a final score.",
-  "papers": ["tuning"],
-  "questions": ["eval/questions_round1.json", "eval/questions_round2_heldout.json"],
-  "shards": 3,
+  "note": "Tuning run 2 on old questions (rounds 1 and 2). Not a final score.",
+  "papers": [
+    "tuning"
+  ],
+  "questions": [
+    "eval/questions_round1.json",
+    "eval/questions_round2_heldout.json"
+  ],
+  "shards": 4,
   "writing": true,
   "variants": [
-    {"name": "qwen2.5:3b", "model": "qwen2.5:3b"},
-    {"name": "qwen3.5:4b", "model": "qwen3.5:4b"},
-    {"name": "qwen2.5:7b", "model": "qwen2.5:7b"},
-    {"name": "llama3.1:8b", "model": "llama3.1:8b"},
-    {"name": "qwen3.5:9b", "model": "qwen3.5:9b"},
-    {"name": "qwen2.5:3b-nocheck", "model": "qwen2.5:3b", "settings": ["double_check=0"]}
+    {
+      "name": "qwen2.5:3b",
+      "model": "qwen2.5:3b"
+    },
+    {
+      "name": "qwen3.5:4b",
+      "model": "qwen3.5:4b"
+    },
+    {
+      "name": "qwen2.5:7b",
+      "model": "qwen2.5:7b"
+    },
+    {
+      "name": "qwen3.5:9b",
+      "model": "qwen3.5:9b"
+    }
   ]
 }

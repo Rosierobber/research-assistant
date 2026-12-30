@@ -142,14 +142,16 @@ def test_numbered_rows_from_both_sides_are_kept(tmp_path, github):
     assert spaces[1].rows("SELECT body FROM note ORDER BY body") == [("from a",), ("from b",)]
 
 
-def test_emptied_library_is_not_saved_over_the_saved_one(tmp_path, github):
+def test_missing_work_is_brought_back_before_saving(tmp_path, github):
     a = Codespace(tmp_path / "a", github)
     a.add_paper("one.pdf", "Some text about layers.")
     a.backup.save()
+    before = everything(a)
     a.db.unlink()
+    (a.data / "papers" / "one.pdf").unlink()
     Store(a.db).close()
-    r = a.backup.save()
-    assert r.status == "error" and "nothing was sent" in r.message
+    assert a.backup.save().ok
+    assert everything(a) == before and (a.data / "papers" / "one.pdf").exists()
     assert commits(github) == 1
 
 

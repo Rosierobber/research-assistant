@@ -84,6 +84,11 @@ def save_now(cfg: Config, reason: str) -> SaveResult:
 
 
 # --------------------------------------------------------------------------- Ollama
+# One model at a time. Its prompt cache may grow to 8 GB by default, which made a 16 GB machine run out
+# of memory in tests, so it is held at 0.5 GB.
+OLLAMA_ENV = {"OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_NUM_PARALLEL": "1", "LLAMA_ARG_CACHE_RAM": "512"}
+
+
 def ollama_get(host: str, path: str, timeout: float = 5) -> dict | None:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
@@ -151,7 +156,7 @@ class Service:
             self.status.set("model", "problem", "The language model program (Ollama) is not installed. "
                                                 "Rebuild the codespace: press F1, type 'Rebuild Container', press Enter.")
             return False
-        self._spawn("ollama", [exe, "serve"], {"OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_NUM_PARALLEL": "1"})
+        self._spawn("ollama", [exe, "serve"], OLLAMA_ENV)
         for _ in range(60):
             if ollama_get(host, "/api/version") or self.stop.wait(1):
                 return True

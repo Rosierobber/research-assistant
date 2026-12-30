@@ -11,7 +11,7 @@ from eval import get_papers, model_eval, writing_eval
 from research_assistant.llm import OllamaLLM
 from research_assistant.search import open_search
 from research_assistant.ingest import ingest_paths
-from research_assistant.service import ollama_get, pull_model
+from research_assistant.service import OLLAMA_ENV, ollama_get, pull_model
 from research_assistant.store import Store
 
 HOST = "http://127.0.0.1:11434"
@@ -21,7 +21,8 @@ def main() -> None:
     job = json.loads(os.environ["JOB"])
     out, work = Path("model_test_out"), Path("model_test_work")
     out.mkdir(exist_ok=True)
-    subprocess.Popen(["ollama", "serve"], stdout=open(out / "ollama.log", "wb"), stderr=subprocess.STDOUT)
+    subprocess.Popen(["ollama", "serve"], stdout=open(out / "ollama.log", "wb"), stderr=subprocess.STDOUT,
+                     env={**os.environ, **OLLAMA_ENV})
     while ollama_get(HOST, "/api/version") is None:
         time.sleep(1)
     for attempt in range(5):
@@ -46,6 +47,10 @@ def main() -> None:
     result = dict(job=job, rows=rows, model_bytes=size, memory_bytes=loaded[0].get("size", 0))
     if job["writing"]:
         result["writing"] = writing_eval.run(OllamaLLM(model=job["model"], timeout_seconds=900))
+    for r in rows:                     # the job log then holds everything, also without the artifact
+        if r["result"] != "right":
+            print("NOT RIGHT", json.dumps(r, ensure_ascii=False), flush=True)
+    print("SUMMARY", job["id"], json.dumps(model_eval.summary(rows)), flush=True)
     (out / "result.json").write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
 
 

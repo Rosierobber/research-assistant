@@ -8,7 +8,7 @@ Safety rules:
 - A save never forces and never rewrites history, so every earlier version stays in the repo.
 - If the repo holds work this codespace has not seen (another codespace saved it, or the restore at
   the start failed), that work is first added to this codespace. Neither side is overwritten.
-- A library that suddenly holds fewer papers than the last save is not saved over it.
+- If papers of the last save are missing here, they are brought back before anything is saved.
 - Restored files are checked against the checksums made when they were saved, before they are used.
 - No key or token is ever stored: git uses the codespace's own GitHub sign-in.
 """
@@ -427,12 +427,10 @@ class Backup:
             remote = self._remote_head()
             if remote and remote != self._seen():
                 self._bring_in(remote)
-            saved = self._manifest().get("rows", {}).get("documents", 0)
-            have = self._paper_count()
-            if have < saved:
-                raise BackupError(f"This codespace holds {have} paper(s) but the last save holds {saved}. "
-                                  "To protect the saved copy, nothing was sent. Delete the file data/backup_seen.txt "
-                                  "and restart the codespace: the saved papers are then added back.")
+            m = self._manifest()
+            if (self._paper_count() < m.get("rows", {}).get("documents", 0)
+                    or any(not (self.papers / name).exists() for name in m.get("papers", {}))):
+                self._bring_in(remote)         # something is missing here (damaged disk?): get it back first
             self._write_files()
             self.git("add", "--all", "--force", ".")
             if not self.git("status", "--porcelain").strip():
