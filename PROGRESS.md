@@ -765,7 +765,7 @@ Status: approved on 2026-12-30 and merged into main. SPEC.md now holds the final
 ### What was built
 - `.devcontainer/`: the codespace installs everything by itself (pinned versions, Ollama checked by checksum),
   starts the app and opens the page. Port 8501 stays private.
-- `service.py`: starts the page and the model, restarts the page if it stops, saves about a minute after a
+- `service.py`: starts the page and the model, restarts the page if it stops, saves a few seconds after a
   change, every 15 minutes and when the codespace stops.
 - `backup.py`: saves to the private repo `research-assistant-data` only; refuses a public repo; never overwrites
   by force; every save is a commit, so earlier versions stay. A new codespace restores itself.
@@ -830,3 +830,11 @@ other words count as wrong.
 
 ### Tests
 `python -m pytest`: 239 passed, 21 skipped (the skipped ones need the arXiv papers on disk).
+
+### Fix after the merge (branch `claude/stage-a-save-fix`)
+The container check on main (run 52780416812) failed: "row by row and byte by byte: False". Cause: the app saved
+only after 60 quiet seconds. One slow question (121 s) let a save go out before its answer was stored, and the
+container was deleted 20 s later, so the newest work was not in the saved copy. Earlier passes were partly luck.
+- Now a change is saved about 5 to 10 seconds after it is made (`service.py`: `LOOK_EVERY`, `QUIET`).
+- The check now deletes the container 30 seconds after the last answer; a new test covers the slow-question case.
+- Limit: work from the last few seconds before a sudden deletion can still be lost. "Save and stop" always saves first.
