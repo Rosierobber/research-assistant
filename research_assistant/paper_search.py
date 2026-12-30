@@ -86,7 +86,7 @@ def fetch(url: str, timeout: float = 25, limit: int = 20_000_000) -> tuple[int, 
 Fetch = Callable[..., "tuple[int, bytes]"]
 
 
-def _ask(get: Fetch, url: str, name: str, tries: int = 3, wait: float = 3.0) -> bytes:
+def _ask(get: Fetch, url: str, name: str, tries: int = 3, wait: float = 3.0, grow: bool = True) -> bytes:
     code = 0
     for i in range(tries):
         code, body = get(url)
@@ -95,7 +95,7 @@ def _ask(get: Fetch, url: str, name: str, tries: int = 3, wait: float = 3.0) -> 
         if code not in (0, 429, 500, 502, 503, 504):
             break
         if i + 1 < tries:
-            time.sleep(wait * (i + 1))
+            time.sleep(wait * (i + 1) if grow else wait)
     why = {0: "it cannot be reached", 429: "it is busy (too many searches)"}.get(code, f"it answered with error {code}")
     raise SearchProblem(f"{name} was left out: {why}. The results come from the other services. Try again in a few minutes.")
 
@@ -187,7 +187,7 @@ def search_crossref(query: str, n: int = 20, get: Fetch = fetch, wait: float = 3
         known = ask(**{"query.title": query, "rows": 40, "sort": "is-referenced-by-count", "order": "desc"})
         have = {r.doi for r in out}
         out += [r for r in known if r.doi not in have
-                and len(want & {plain(w) for w in words_of(r.title)}) >= 0.7 * len(want)]
+                and len(want & {plain(w) for w in words_of(r.title)}) >= 0.6 * len(want)]
     return out
 
 
@@ -231,7 +231,7 @@ def search_semantic_scholar(query: str, n: int = 20, get: Fetch = fetch, wait: f
         "query": query.replace("-", " "), "limit": n,
         "fields": "title,authors,year,venue,abstract,externalIds,url,openAccessPdf,citationCount"})
     out = []
-    for p in _items(_ask(get, url, "Semantic Scholar", tries=5, wait=wait), "Semantic Scholar", "data"):
+    for p in _items(_ask(get, url, "Semantic Scholar", tries=12, wait=wait * 0.7, grow=False), "Semantic Scholar", "data"):
         ids, title = p.get("externalIds") or {}, clean(p.get("title"))
         if not title:
             continue
