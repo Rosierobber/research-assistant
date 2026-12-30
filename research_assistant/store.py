@@ -195,6 +195,11 @@ class Store:
             (path, doc_id, _now()))
         self.conn.commit()
 
+    def forget_path(self, path: str) -> None:
+        """An added file that could not be read: it is no longer part of the Library."""
+        with self.conn:
+            self.conn.execute("DELETE FROM files WHERE path = ?", (path,))
+
     def save_document(self, *, doc_id: str, path: str, size_bytes: int, status: str, message: str,
                       page_count: int, scanned_pages: list[int], pages: Iterable[dict],
                       chunks: Iterable[dict], sentences: Iterable[dict],

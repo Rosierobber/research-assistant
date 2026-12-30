@@ -120,6 +120,12 @@ def safe_name(name: str) -> str:
     return stem[:120] + ".pdf"
 
 
+def plain_reason(status: str) -> str:
+    return {"encrypted": "It is locked with a password. Open it, save a copy without the password, and add that.",
+            "empty": "It has no text and no pictures. Check that it is the right file.",
+            }.get(status, "The file is damaged or is not a real PDF. Download it again and add the new copy.")
+
+
 def add_files(store: Store, uploads: list) -> None:
     CFG.papers_dir.mkdir(parents=True, exist_ok=True)
     bar = st.progress(0.0, "Reading")
@@ -141,8 +147,15 @@ def add_files(store: Store, uploads: list) -> None:
             st.success(f"{up.name}: {r.pages} pages read.")
         elif r.status in ("unchanged", "duplicate"):
             st.info(f"{up.name}: already in your Library.")
-        else:
+        elif r.sentences:
             st.warning(f"{up.name}: {r.message}")
+        elif r.status == "scanned":
+            st.warning(f"{up.name}: this is a scan (pictures of pages), so its text cannot be read yet. It is kept; the "
+                       "image reader comes in stage C. If you can, add a version with real text.")
+        else:
+            store.forget_path(str(target.resolve()))
+            target.unlink(missing_ok=True)
+            st.error(f"{up.name}: not added. {plain_reason(r.status)}")
         if r.layout_uncertain_pages:
             st.warning(f"{up.name}: the reading order may be wrong on page(s) "
                        f"{', '.join(map(str, r.layout_uncertain_pages))}. Check them before you use them.")
