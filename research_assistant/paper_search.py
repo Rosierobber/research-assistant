@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import re
 import time
 import unicodedata
@@ -174,9 +175,20 @@ def read_arxiv(body: bytes) -> list[Record]:
 
 
 def search_crossref(query: str, n: int = 20, get: Fetch = fetch, wait: float = 3.0) -> list[Record]:
-    url = "https://api.crossref.org/works?" + urllib.parse.urlencode({"query.bibliographic": query, "rows": n})
-    items = _items(_ask(get, url, "Crossref", wait=wait), "Crossref", "message", "items")
-    return [r for r in map(read_crossref, items) if r]
+    def ask(**params) -> list[Record]:
+        url = "https://api.crossref.org/works?" + urllib.parse.urlencode(params)
+        items = _items(_ask(get, url, "Crossref", wait=wait), "Crossref", "message", "items")
+        return [r for r in map(read_crossref, items) if r]
+
+    out = ask(**{"query.bibliographic": query, "rows": n})
+    # the best known papers whose title holds the search words; Crossref's own order often hides them
+    want = {plain(w) for w in words_of(query)}
+    if len(want) > 1:
+        known = ask(**{"query.title": query, "rows": 40, "sort": "is-referenced-by-count", "order": "desc"})
+        have = {r.doi for r in out}
+        out += [r for r in known if r.doi not in have
+                and len(want & {plain(w) for w in words_of(r.title)}) >= 0.7 * len(want)]
+    return out
 
 
 def _items(body: bytes, name: str, *path: str) -> list[dict]:
@@ -219,7 +231,7 @@ def search_semantic_scholar(query: str, n: int = 20, get: Fetch = fetch, wait: f
         "query": query.replace("-", " "), "limit": n,
         "fields": "title,authors,year,venue,abstract,externalIds,url,openAccessPdf,citationCount"})
     out = []
-    for p in _items(_ask(get, url, "Semantic Scholar", tries=4, wait=wait), "Semantic Scholar", "data"):
+    for p in _items(_ask(get, url, "Semantic Scholar", tries=5, wait=wait), "Semantic Scholar", "data"):
         ids, title = p.get("externalIds") or {}, clean(p.get("title"))
         if not title:
             continue
@@ -278,6 +290,8 @@ def merge(lists: list[list[Record]], query: str) -> list[Record]:
             else:
                 join(out[at], r)
             score[at] += 1 / (20 + rank)
+    for i, r in enumerate(out):            # a much cited paper before one with a copied title
+        score[i] += 0.015 * math.log10(1 + (r.citations or 0))
     return [out[i] for i in sorted(range(len(out)), key=lambda i: -score[i])]
 
 
