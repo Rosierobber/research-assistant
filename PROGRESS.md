@@ -760,7 +760,7 @@ does the Transformer reach on English-to-Japanese translation?").
 
 ## Stage A: Codespace, auto-start, auto-save, Library, Questions, model test (branch `claude/stage-a-codespace`)
 
-Status: built and tested in the cloud, waiting for approval. Not merged. SPEC.md now holds the final master plan.
+Status: approved on 2026-12-30 and merged into main. SPEC.md now holds the final master plan.
 
 ### What was built
 - `.devcontainer/`: the codespace installs everything by itself (pinned versions, Ollama checked by checksum),
