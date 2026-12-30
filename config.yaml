@@ -23,7 +23,7 @@ questions:                       # older question flow, kept for its tests (rese
 llm:
   backend: ollama                # ollama, or none (show matching passages only, no model)
   host: http://127.0.0.1:11434   # must be this computer; other hosts are refused
-  model: qwen2.5:3b              # chosen by test, see PROGRESS.md
+  model: qwen3.5:4b              # chosen by test, see PROGRESS.md
   timeout_seconds: 600
   temperature: 0.0
   context_tokens: 4096

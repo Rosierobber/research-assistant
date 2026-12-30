@@ -30,7 +30,7 @@ class LLM(Protocol):
 
 @dataclass
 class OllamaLLM:
-    model: str = "qwen2.5:3b"
+    model: str = "qwen3.5:4b"
     host: str = "http://127.0.0.1:11434"
     timeout_seconds: float = 180.0
     temperature: float = 0.0
@@ -103,7 +103,7 @@ def make_llm(settings: dict) -> LLM | None:
         return None
     if backend != "ollama":
         raise ValueError(f"Unknown llm.backend {backend!r}; use ollama or none.")
-    return OllamaLLM(model=settings.get("model", "qwen2.5:3b"),
+    return OllamaLLM(model=settings.get("model", "qwen3.5:4b"),
                      host=settings.get("host", "http://127.0.0.1:11434"),
                      timeout_seconds=float(settings.get("timeout_seconds", 180)),
                      temperature=float(settings.get("temperature", 0.0)),

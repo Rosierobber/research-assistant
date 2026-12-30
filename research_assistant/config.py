@@ -31,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "llm": {
         "backend": "ollama",
         "host": "http://127.0.0.1:11434",
-        "model": "qwen2.5:3b",
+        "model": "qwen3.5:4b",
         "timeout_seconds": 600,
         "temperature": 0.0,
         "context_tokens": 4096,

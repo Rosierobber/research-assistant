@@ -1,13 +1,12 @@
 {
-  "note": "Tuning run 2 on old questions (rounds 1 and 2). Not a final score.",
+  "note": "FINAL test of stage A: 80 unseen questions on 12 unseen papers, settings frozen. Run once. Choice before this run, from the tuning runs: qwen3.5:4b for questions and writing.",
   "papers": [
-    "tuning"
+    "final"
   ],
   "questions": [
-    "eval/questions_round1.json",
-    "eval/questions_round2_heldout.json"
+    "eval/questions_stage_a_final.json"
   ],
-  "shards": 4,
+  "shards": 5,
   "writing": true,
   "variants": [
     {
