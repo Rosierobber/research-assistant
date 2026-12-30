@@ -93,3 +93,7 @@ build/
 dist/
 .coverage
 htmlcov/
+
+# Model tests
+model_test_out/
+model_test_work/

@@ -1,0 +1,8 @@
+{
+  "note": "Public arXiv papers for tests, from arXiv's own public copy on Google Cloud. Downloaded when a test runs, never committed.",
+  "tuning": {"resnet": "1512.03385v1", "bert": "1810.04805v2", "transformer": "1706.03762v7", "adam": "1412.6980v9",
+             "gan": "1406.2661v1", "batchnorm": "1502.03167v3", "unet": "1505.04597v1", "vit": "2010.11929v2"},
+  "final": {"vgg": "1409.1556v6", "xgboost": "1603.02754v3", "roberta": "1907.11692v1", "densenet": "1608.06993v5",
+            "maskrcnn": "1703.06870v3", "lora": "2106.09685v2", "gradcam": "1610.02391v4", "fasterrcnn": "1506.01497v3",
+            "clip": "2103.00020v1", "focalloss": "1708.02002v2", "elmo": "1802.05365v2", "doubledqn": "1509.06461v3"}
+}

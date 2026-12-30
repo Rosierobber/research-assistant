@@ -83,6 +83,7 @@ CREATE INDEX IF NOT EXISTS idx_warn_repo ON sync_warnings(repo_name, status);
 
 class SyncError(RuntimeError):
     """Sync could not run. The message says why in plain words."""
+    detail: str = ""          # everything git printed (sign-ins removed)
 
 
 # --------------------------------------------------------------------------- safety checks
@@ -126,7 +127,10 @@ def run_git(args: list[str], cwd: Path | None = None, binary: bool = False, time
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
         err = re.sub(r"(https?://)[^/@\s]+@", r"\1", err)   # never show a sign-in from a message
-        raise SyncError(f"git {args[0]} failed: {err.splitlines()[-1] if err else proc.returncode}")
+        words = [a for k, a in enumerate(args) if a != "-c" and (k == 0 or args[k - 1] != "-c")]
+        error = SyncError(f"git {words[0] if words else ''} failed: {err.splitlines()[-1] if err else proc.returncode}")
+        error.detail = err
+        raise error
     return proc.stdout if binary else proc.stdout.decode("utf-8", "replace")
 
 

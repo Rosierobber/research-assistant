@@ -1,9 +1,11 @@
-# Step 1 needs only these. Later steps add chromadb, ollama, onnxruntime, streamlit.
-pymupdf>=1.24
-pyyaml>=6.0
-wordfreq>=3.0     # offline English word list for hyphen repair (about 59 MB download with its helpers; ask before installing)
-pytest>=8.0
-# Meaning search (optional, step 2): not needed for keyword search. Ask before installing.
-# About 190 MB download and 550 MB on disk with its small embedding model (measured on Linux).
-# chromadb==1.5.9
-# tokenizers<1.0    # tokenizers 1.0 breaks chromadb 1.5.9's default embedding model
+# Exact versions, so a new codespace is always the same as the tested one.
+pymupdf==2.3
+pyyaml==6.0.5
+wordfreq==3.1.1       # offline English word list for hyphen repair
+streamlit==1.69.0
+chromadb==1.5.9
+tokenizers==0.23.3    # with onnxruntime: the small model for meaning search
+onnxruntime==1.32.0
+numpy==2.4.6
+zstandard==0.26.0           # unpacks Ollama
+pytest==9.2.0

@@ -31,14 +31,24 @@ DEFAULTS: dict[str, Any] = {
     "llm": {
         "backend": "ollama",
         "host": "http://127.0.0.1:11434",
-        "model": "qwen2.5:3b",
-        "timeout_seconds": 180,
+        "model": "qwen3.5:4b",
+        "timeout_seconds": 600,
         "temperature": 0.0,
         "context_tokens": 4096,
     },
     "vector_search": {
-        "enabled": False,
+        "enabled": True,
         "path": "data/chroma",
+    },
+    "answers": {
+        "passages": 8,
+        "min_support": 0.5,
+        "second_try": True,
+        "double_check": True,
+    },
+    "backup": {
+        "repo": "",
+        "every_minutes": 15,
     },
     "sync": {
         "cache_dir": "data/repos",
@@ -57,6 +67,17 @@ class Config:
     llm: dict[str, Any] = field(default_factory=dict)
     vector_search: dict[str, Any] = field(default_factory=dict)
     sync: dict[str, Any] = field(default_factory=dict)
+    answers: dict[str, Any] = field(default_factory=dict)
+    backup: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def data_dir(self) -> Path:
+        """Everything private lives here (never in the public repo)."""
+        return self.database.parent
+
+    @property
+    def papers_dir(self) -> Path:
+        return self.data_dir / "papers"
 
     def path(self, value: str | Path) -> Path:
         """A path from config.yaml, relative to the folder of config.yaml."""
@@ -91,4 +112,5 @@ def load_config(path: str | Path | None = None) -> Config:
     folders = [Path(f) for f in merged.get("library_folders") or []]
     return Config(database=db, library_folders=folders, pdf=merged["pdf"], base_dir=base_dir,
                   questions=merged["questions"], llm=merged["llm"],
-                  vector_search=merged["vector_search"], sync=merged["sync"])
+                  vector_search=merged["vector_search"], sync=merged["sync"],
+                  answers=merged["answers"], backup=merged["backup"])

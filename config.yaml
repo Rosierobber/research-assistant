@@ -1,7 +1,7 @@
 # Settings for the research assistant. Paths are relative to this file.
 database: data/library.sqlite   # data/ is in .gitignore, never committed
 
-library_folders: []              # folders of PDFs to read, e.g. ["C:/Users/Rabia/Papers"]
+library_folders: []              # folders of PDFs to read, e.g. ["/workspaces/my-papers"]
 
 pdf:
   header_footer_margin: 0.09     # top/bottom share of the page where headers and footers live
@@ -11,7 +11,7 @@ pdf:
   two_column_min_share: 0.5      # share of a page's text in half-width lines for two columns
   max_chunk_chars: 3000          # long sections are split at paragraph breaks (same section)
 
-questions:                       # Library questions (build step 2)
+questions:                       # older question flow, kept for its tests (research_assistant/questions.py)
   top_k: 10                      # passages given to the model (6, 10, 15 tested; 10 chosen)
   window_sentences: 1            # neighbour sentences on each side of a match (same page only)
   min_term_share: 0.5            # keyword match: share of the question's words (rare words weigh more)
@@ -23,13 +23,23 @@ questions:                       # Library questions (build step 2)
 llm:
   backend: ollama                # ollama, or none (show matching passages only, no model)
   host: http://127.0.0.1:11434   # must be this computer; other hosts are refused
-  model: qwen2.5:3b              # 3B model, about 1.9 GB download (ask before pulling)
-  timeout_seconds: 180
+  model: qwen3.5:4b              # chosen by test, see PROGRESS.md
+  timeout_seconds: 600
   temperature: 0.0
   context_tokens: 4096
 
-vector_search:                   # meaning-based search; needs ChromaDB (about 190 MB download, ask first)
-  enabled: false
+answers:                         # how a question is answered (research_assistant/answer.py)
+  passages: 8                    # passages the model reads in one go
+  min_support: 0.5               # share of the answer's words that must be in the passage, title or question
+  second_try: true               # nothing found: search once more with other words
+  double_check: true             # ask the model separately whether the quote answers the question
+
+backup:                          # saving to your PRIVATE repo
+  repo: Rosierobber/research-assistant-data
+  every_minutes: 15
+
+vector_search:                   # meaning-based search (ChromaDB)
+  enabled: true
   path: data/chroma
 
 sync:                            # GitHub Sync, read only, uses your normal Git sign-in

@@ -1,40 +1,59 @@
-# Research assistant (offline)
+# Research assistant
 
-Offline Windows research app. The plan is in `SPEC.md`; progress is in `PROGRESS.md`.
-This public repo holds code only: no papers, results, writing samples, voice notes, databases,
-models or keys (see `.gitignore`).
+An AI research assistant for one person. It runs in GitHub Codespaces, so nothing is installed on your laptop. It uses
+free tools only. The plan is in `SPEC.md`; what is done, with test scores, is in `PROGRESS.md`.
 
-## Setup (Windows, Python 3.11)
-```
-py -3.11 -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m pytest
+## First time (once)
+
+1. Make the private repo for your saves: open
+   [this link](https://github.com/new?name=research-assistant-data&visibility=private), check that **Private** is chosen,
+   and press **Create repository**. The name must be `research-assistant-data`.
+2. Open the app: [start a codespace](https://codespaces.new/Rosierobber/research-assistant). When GitHub asks for access
+   to `research-assistant-data`, press **Authorize**. Then press **Create codespace**.
+3. Wait. The page opens by itself after a few minutes, and shows how far the language model download is.
+
+## Every day
+
+- Open your codespace again from [github.com/codespaces](https://github.com/codespaces). The page opens by itself. If it
+  does not, open the **Ports** tab at the bottom and press the globe next to "Research assistant".
+- **Library**: add PDFs. **Questions**: ask. Every answer has a quote, and code has checked that the quote is on that
+  page. If your papers do not state it, the answer is "Not found".
+- Your work is saved to your private repo every 15 minutes, about a minute after each change, and with **Save now**. A
+  new codespace gets everything back.
+- When you finish, press **Save and stop** and follow the link. The side bar shows the hours used this month.
+
+This public repo holds code only. Papers, drafts, results and keys never go here.
+
+## How it works
+
+```mermaid
+flowchart TD
+  A[Topic and my notes] --> B[Search real papers]
+  B --> C[Read PDFs and images]
+  C --> D[Literature table, contradictions, gaps]
+  D --> E[Code and Kaggle results from GitHub]
+  E --> F[Fact sheet: every number has a source]
+  F --> G[Write one section]
+  G --> H{Check numbers, claims, figures, similarity}
+  H -- problem, max 3 tries --> G
+  H -- still failing --> I[Flag for me]
+  H -- pass --> J[I edit and approve]
+  I --> J
+  J --> K{More sections?}
+  K -- yes --> G
+  K -- no --> L[Full final check]
+  L -- problem --> I
+  L -- pass --> M[Export Word, LaTeX and report]
 ```
 
-## Read PDFs into the Library
-```
-python -m research_assistant read "C:\path\to\papers"
-```
-The database goes to `data/library.sqlite` (set in `config.yaml`). PDFs are only read, never changed.
+Built so far: stage A (codespace, saving, Library, Questions). The other stages are listed in `SPEC.md`.
 
-## Ask the Library (step 2)
-```
-python -m research_assistant ask "What weight decay does ResNet use?"
-python -m research_assistant ask --no-model "What weight decay does ResNet use?"
-```
-Every answer sentence ends with `[file, p. X]` (PDF page index, first page = 1). If the Library has
-nothing that fits, the answer is `Not found`. `--no-model` (or `llm: backend: none`) shows the matching
-passages word for word. The model runs only on this computer through Ollama.
+## For developers
 
-## GitHub Sync (step 2, read only)
-List paper repos in `config.yaml` under `sync: repos:` (plain address, never a token), then:
-```
-python -m research_assistant sync
-```
-Git uses your normal sign-in. The app keeps its own read-only copy in `data/repos/`, records the
-commit ID, and shows changed CSV values in `results/` and the paper lines in `paper/` that print an
-old value or use the changed result. It never changes your files.
-
-A paper line that still prints an old value stays as an open warning on every sync until the paper is
-corrected. `sync --warnings` lists them; `sync --dismiss <number>` closes one by hand.
+- `.devcontainer/` installs (`install.sh`) and starts (`start.sh`) everything.
+- `research_assistant/service.py` runs the page (`app.py`), Ollama, saving and the hours counter.
+- `research_assistant/answer.py` is the question flow, `quotes.py` the proof that a quote is on its page, `search.py` the
+  search, `backup.py` saving and restoring.
+- `python -m pytest` runs the tests. GitHub Actions also builds the real container (`codespace.yml`) and compares
+  language models (`model-test.yml`, started by a change to `eval/model_test_request.json`).
+- Command line: `python -m research_assistant read | ask | sync`.

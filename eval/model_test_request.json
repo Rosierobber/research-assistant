@@ -1,0 +1,29 @@
+{
+  "note": "FINAL test of stage A: 80 unseen questions on 12 unseen papers, settings frozen. Run once. Choice before this run, from the tuning runs: qwen3.5:4b for questions and writing.",
+  "papers": [
+    "final"
+  ],
+  "questions": [
+    "eval/questions_stage_a_final.json"
+  ],
+  "shards": 5,
+  "writing": true,
+  "variants": [
+    {
+      "name": "qwen2.5:3b",
+      "model": "qwen2.5:3b"
+    },
+    {
+      "name": "qwen3.5:4b",
+      "model": "qwen3.5:4b"
+    },
+    {
+      "name": "qwen2.5:7b",
+      "model": "qwen2.5:7b"
+    },
+    {
+      "name": "qwen3.5:9b",
+      "model": "qwen3.5:9b"
+    }
+  ]
+}

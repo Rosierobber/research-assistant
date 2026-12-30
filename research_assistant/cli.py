@@ -51,21 +51,25 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _ask(cfg, question: str, no_model: bool) -> int:
+    from .answer import ask_library
     from .llm import make_llm
     from .questions import ask
-    from .retrieval import HybridRetriever, KeywordRetriever, VectorRetriever, open_chroma_collection
+    from .retrieval import KeywordRetriever
+    from .search import open_search
 
     with Store(cfg.database) as store:
-        qs = cfg.questions
-        retriever = KeywordRetriever(store, window_sentences=int(qs.get("window_sentences", 1)))
-        if cfg.vector_search.get("enabled"):
-            coll = open_chroma_collection(str(cfg.path(cfg.vector_search.get("path", "data/chroma"))))
-            retriever = HybridRetriever([retriever, VectorRetriever(store, coll, int(qs.get("window_sentences", 1)))])
-        llm = None if no_model else make_llm(cfg.llm)
-        settings = dict(qs, context_tokens=int(cfg.llm.get("context_tokens", 4096)))
-        answer = ask(question, retriever, llm, settings)
+        if no_model or make_llm(cfg.llm) is None:
+            print(ask(question, KeywordRetriever(store), None, cfg.questions).render())
+            return 0
+        search, note = open_search(store, cfg.path(cfg.vector_search["path"]), bool(cfg.vector_search.get("enabled")))
+        if note:
+            print("Note:", note)
+        if search.index is not None:
+            search.index.refresh()
+        settings = dict(cfg.answers, context_tokens=int(cfg.llm["context_tokens"]), folders=(cfg.papers_dir,))
+        answer = ask_library(question, store, search, make_llm(cfg.llm), settings)
     print(answer.render())
-    return 0
+    return 1 if answer.status == "error" else 0
 
 
 def _sync(cfg, names: list[str], dismiss: int | None = None, list_only: bool = False) -> int:

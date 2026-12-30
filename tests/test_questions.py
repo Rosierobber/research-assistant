@@ -284,9 +284,9 @@ def test_ollama_request_and_answer(fake_ollama):
 
 
 def test_ollama_model_not_downloaded(fake_ollama):
-    _Handler.reply = (404, {"error": "model 'qwen2.5:3b' not found"})
+    _Handler.reply = (404, {"error": "model 'qwen3.5:4b' not found"})
     llm = OllamaLLM(host=f"http://127.0.0.1:{fake_ollama.server_port}")
-    with pytest.raises(LLMUnavailable, match="ollama pull qwen2.5:3b"):
+    with pytest.raises(LLMUnavailable, match="ollama pull qwen3.5:4b"):
         llm.generate("s", "p")
 
 

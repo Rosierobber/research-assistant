@@ -30,7 +30,7 @@ class LLM(Protocol):
 
 @dataclass
 class OllamaLLM:
-    model: str = "qwen2.5:3b"
+    model: str = "qwen3.5:4b"
     host: str = "http://127.0.0.1:11434"
     timeout_seconds: float = 180.0
     temperature: float = 0.0
@@ -47,11 +47,24 @@ class OllamaLLM:
         return f"ollama:{self.model}"
 
     def generate(self, system: str, prompt: str) -> str:
+        return self._chat(system, prompt, None, None)
+
+    def generate_json(self, system: str, prompt: str, schema: dict, max_tokens: int = 400) -> str:
+        """The model can only write JSON that fits `schema` (Ollama's structured output)."""
+        return self._chat(system, prompt, schema, max_tokens)
+
+    def _chat(self, system: str, prompt: str, schema: dict | None, max_tokens: int | None) -> str:
+        options: dict = {"temperature": self.temperature, "num_ctx": self.context_tokens}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        # without "think": False some models first write pages of thoughts, which takes many minutes here
+        extra: dict = {"think": False, **({"format": schema} if schema else {})}
         body = json.dumps({
             "model": self.model,
             "stream": False,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            "options": {"temperature": self.temperature, "num_ctx": self.context_tokens},
+            "keep_alive": "30m",
+            "options": options, **extra,
         }).encode("utf-8")
         req = urllib.request.Request(self.host.rstrip("/") + "/api/chat", data=body,
                                      headers={"Content-Type": "application/json"}, method="POST")
@@ -90,7 +103,7 @@ def make_llm(settings: dict) -> LLM | None:
         return None
     if backend != "ollama":
         raise ValueError(f"Unknown llm.backend {backend!r}; use ollama or none.")
-    return OllamaLLM(model=settings.get("model", "qwen2.5:3b"),
+    return OllamaLLM(model=settings.get("model", "qwen3.5:4b"),
                      host=settings.get("host", "http://127.0.0.1:11434"),
                      timeout_seconds=float(settings.get("timeout_seconds", 180)),
                      temperature=float(settings.get("temperature", 0.0)),

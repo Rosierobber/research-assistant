@@ -1,0 +1,59 @@
+# Compares language models on real questions. Starts when eval/model_test_request.json changes.
+name: Model test
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [eval/model_test_request.json]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        run: python3 eval/model_test_jobs.py >> "$GITHUB_OUTPUT"
+  ask:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJson(needs.plan.outputs.jobs) }}
+    env:
+      JOB: ${{ toJson(matrix.job) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.11" }
+      - run: bash .devcontainer/install.sh
+      - run: python -m eval.model_test_run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.job.id }}
+          path: model_test_out/
+  collect:
+    needs: ask
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { path: collected }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.11" }
+      - run: pip install -q -r requirements.txt
+      - run: |
+          python -m eval.model_test_report collected > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          mkdir /tmp/out && cp -r collected report.md eval/model_test_request.json /tmp/out/
+          cd /tmp/out
+          git init -q -b model-test-results && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Model test of ${GITHUB_SHA}"
+          git push -fq "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" model-test-results
