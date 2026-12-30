@@ -1,0 +1,36 @@
+# Tests the literature table and the contradiction finder with the real model.
+# Starts when eval/literature_part.txt changes: first line "tuning" or "final".
+name: Literature test
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [eval/literature_part.txt]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ["table 0 4", "table 1 4", "table 2 4", "table 3 4", "contradictions"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.11" }
+      - run: bash .devcontainer/install.sh
+      - name: Start the model
+        run: |
+          python - <<'PY'
+          import os, subprocess, time
+          from research_assistant.service import OLLAMA_ENV, ollama_get, pull_model
+          from research_assistant.config import load_config
+          subprocess.Popen(["ollama", "serve"], env={**os.environ, **OLLAMA_ENV}, start_new_session=True,
+                           stdout=open("/tmp/ollama.log", "wb"), stderr=subprocess.STDOUT)
+          host = "http://127.0.0.1:11434"
+          while ollama_get(host, "/api/version") is None:
+              time.sleep(1)
+          pull_model(host, load_config("config.yaml").llm["model"], lambda t: None)
+          PY
+      - run: python -m eval.literature_eval $(head -1 eval/literature_part.txt) ${{ matrix.what }}

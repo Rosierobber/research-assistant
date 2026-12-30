@@ -11,6 +11,7 @@ Gaps are never "nobody has done this". They say "not found in these N papers", a
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import uuid
@@ -90,7 +91,7 @@ def claims(store: Store) -> list[dict[str, Any]]:
 
 
 def candidate_pairs(found: list[dict], embed: Callable[[list[str]], list[list[float]]], top: int = 20,
-                    min_similarity: float = 0.5) -> list[tuple[dict, dict, float]]:
+                    min_similarity: float = 0.5, known: set[str] = frozenset()) -> list[tuple[dict, dict, float]]:
     """The pairs most likely to be about the same thing, from two different papers, best first."""
     import numpy as np
     if len({c["paper"] for c in found}) < 2:
@@ -112,6 +113,8 @@ def candidate_pairs(found: list[dict], embed: Callable[[list[str]], list[list[fl
 
     out, used = [], Counter()
     for i, j, s in sorted(pairs, key=lambda p: -score(p)):
+        if pair_key(found[i]["id"], found[j]["id"]) in known:
+            continue
         if used[i] < 2 and used[j] < 2 and compact(found[i]["text"]) != compact(found[j]["text"]):
             used[i] += 1
             used[j] += 1
@@ -146,20 +149,22 @@ def judge(store: Store, llm, a: dict, b: dict) -> tuple[str, dict]:
 
 def find_contradictions(store: Store, embed, llm, top: int = 20, folders: tuple = (),
                         say: Callable[[int, int, str], None] = lambda a, b, t: None,
-                        stop: Callable[[], bool] = lambda: False) -> int:
+                        stop: Callable[[], bool] = lambda: False, lock=contextlib.nullcontext()) -> int:
     """Judges the best pairs that were not judged before. Each is saved at once. Returns how many."""
     prepare(store)
     docs = [d for d in current_documents(store) if ensure_page_text(store, d, folders)]
     found = [c for c in claims(store) if c["paper"] in docs]
     say(0, 1, "Comparing the claims of all papers")
     known = {r["pair"] for r in store.conn.execute("SELECT pair FROM claim_pairs")}
-    pairs = [p for p in candidate_pairs(found, embed, top) if pair_key(p[0]["id"], p[1]["id"]) not in known]
+    with lock:
+        pairs = candidate_pairs(found, embed, top, known=known)
     done = 0
     for i, (a, b, sim) in enumerate(pairs):
         if stop():
             break
         say(i, len(pairs), f"Pair {i + 1} of {len(pairs)}")
-        verdict, says = judge(store, llm, a, b)
+        with lock:
+            verdict, says = judge(store, llm, a, b)
         sides = []
         for c in (a, b):
             proof = confirm(store, c["paper"], [c["id"]], c["text"])

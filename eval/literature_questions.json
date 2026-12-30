@@ -1,0 +1,851 @@
+{
+ "note": "Literature table: a cell is right when one of its points (its words or its quote) holds one of the keys, or when it says 'Not found' and none_ok is true. Planted: 1 = contradicts a Library paper, 0 = does not. 'final' was written before any run on it and is run once.",
+ "tuning": {
+  "resnet": {
+   "method": {
+    "keys": [
+     "residual"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "ImageNet",
+     "CIFAR",
+     "COCO"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "error",
+     "mAP"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "3.57",
+     "1st place",
+     "28%"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "overfitting",
+     "optimization difficult",
+     "1202",
+     "future"
+    ],
+    "none_ok": true
+   }
+  },
+  "bert": {
+   "method": {
+    "keys": [
+     "BERT"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "BooksCorpus",
+     "GLUE",
+     "SQuAD",
+     "SWAG",
+     "Wikipedia"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "F1",
+     "accuracy"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "80.5",
+     "93.2",
+     "86.7"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "gan": {
+   "method": {
+    "keys": [
+     "adversarial"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "MNIST",
+     "TFD",
+     "CIFAR"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "log-likelihood",
+     "Parzen"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "225",
+     "2057",
+     "competitive"
+    ],
+    "none_ok": true
+   },
+   "limitations": {
+    "keys": [
+     "disadvantage",
+     "synchronized",
+     "no explicit"
+    ],
+    "none_ok": false
+   }
+  },
+  "unet": {
+   "method": {
+    "keys": [
+     "u-net",
+     "contracting path"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "ISBI",
+     "EM segmentation",
+     "30 images",
+     "PhC",
+     "DIC"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "IOU",
+     "warping error",
+     "Rand",
+     "pixel error"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "0.9203",
+     "92",
+     "77.5",
+     "won",
+     "outperform"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  }
+ },
+ "final": {
+  "clip": {
+   "method": {
+    "keys": [
+     "CLIP",
+     "contrastive",
+     "natural language supervision",
+     "which caption goes with which image"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "400 million",
+     "WIT",
+     "WebImageText",
+     "ImageNet",
+     "over 30"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "accuracy",
+     "top-1",
+     "mean per class",
+     "linear probe"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "76.2",
+     "ResNet-50",
+     "competitive"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "limitation",
+     "1000x",
+     "fine-grained",
+     "counting",
+     "systematic",
+     "MNIST",
+     "social biases",
+     "poor",
+     "drawback",
+     "struggle"
+    ],
+    "none_ok": false
+   }
+  },
+  "densenet": {
+   "method": {
+    "keys": [
+     "DenseNet",
+     "Dense Convolutional Network"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "CIFAR",
+     "SVHN",
+     "ImageNet"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "error",
+     "parameters",
+     "FLOPs"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "3.46",
+     "17.18",
+     "1.59",
+     "improvements over the state",
+     "state-of-the-art",
+     "fewer parameters",
+     "less computation"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "feature transfer",
+     "memory",
+     "future work",
+     "overfit"
+    ],
+    "none_ok": true
+   }
+  },
+  "doubledqn": {
+   "method": {
+    "keys": [
+     "Double DQN",
+     "Double Q-learning"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "Atari"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "score",
+     "normalized",
+     "value estimates"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "better performance",
+     "reduces the",
+     "state-of-the-art",
+     "median",
+     "mean",
+     "better policies"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "elmo": {
+   "method": {
+    "keys": [
+     "ELMo",
+     "deep contextualized",
+     "biLM"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "SQuAD",
+     "SNLI",
+     "1B Word",
+     "CoNLL",
+     "OntoNotes",
+     "SST"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "F1",
+     "accuracy"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "relative error reduction",
+     "state of the art",
+     "state-of-the-art",
+     "4.7",
+     "85.8"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "fasterrcnn": {
+   "method": {
+    "keys": [
+     "Region Proposal Network",
+     "RPN",
+     "Faster R-CNN"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "PASCAL",
+     "VOC",
+     "COCO"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "mAP",
+     "average precision",
+     "fps",
+     "recall",
+     "ms"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "5fps",
+     "5 fps",
+     "73.2",
+     "70.4",
+     "state-of-the-art",
+     "42.7",
+     "75.9",
+     "78.8"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "focalloss": {
+   "method": {
+    "keys": [
+     "Focal Loss",
+     "RetinaNet"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "COCO"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "AP",
+     "average precision",
+     "speed",
+     "ms"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "39.1",
+     "40.8",
+     "surpass",
+     "state-of-the-art",
+     "outperform"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "gradcam": {
+   "method": {
+    "keys": [
+     "Grad-CAM",
+     "Gradient-weighted Class Activation"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "ImageNet",
+     "ILSVRC",
+     "PASCAL",
+     "VOC",
+     "COCO",
+     "VQA"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "error",
+     "accuracy",
+     "IoU",
+     "correlation",
+     "localization",
+     "human"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "outperform",
+     "lower",
+     "better",
+     "faithful",
+     "accuracy",
+     "error"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "future work",
+     "failure",
+     "reinforcement learning, natural language"
+    ],
+    "none_ok": true
+   }
+  },
+  "lora": {
+   "method": {
+    "keys": [
+     "LoRA",
+     "Low-Rank Adaptation"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "GLUE",
+     "E2E",
+     "WikiSQL",
+     "SAMSum",
+     "MNLI",
+     "WebNLG",
+     "DART"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "accuracy",
+     "BLEU",
+     "ROUGE"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "10,000",
+     "10,000 times",
+     "on-par or better",
+     "3 times",
+     "outperform",
+     "better than"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "limitation",
+     "batch",
+     "future work",
+     "MLP layers"
+    ],
+    "none_ok": false
+   }
+  },
+  "maskrcnn": {
+   "method": {
+    "keys": [
+     "Mask R-CNN"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "COCO",
+     "Cityscapes"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "AP",
+     "average precision",
+     "fps"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "outperform",
+     "top results",
+     "35.7",
+     "37.1",
+     "5 fps",
+     "surpass"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "roberta": {
+   "method": {
+    "keys": [
+     "RoBERTa",
+     "replication study"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "GLUE",
+     "SQuAD",
+     "RACE",
+     "BookCorpus",
+     "CC-News",
+     "OpenWebText",
+     "Stories"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "accuracy",
+     "F1",
+     "GLUE",
+     "score",
+     "EM"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "state-of-the-art",
+     "88.5",
+     "GLUE",
+     "83.2",
+     "match or exceed"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [
+     "future work"
+    ],
+    "none_ok": false
+   }
+  },
+  "vgg": {
+   "method": {
+    "keys": [
+     "3 x 3",
+     "3 × 3",
+     "3x3",
+     "depth",
+     "very deep"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "ILSVRC",
+     "ImageNet",
+     "VOC",
+     "Caltech"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "top-1",
+     "top-5",
+     "error",
+     "mAP",
+     "recall"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "6.8",
+     "7.3",
+     "7.0",
+     "first and the second",
+     "second place",
+     "state-of-the-art",
+     "25.3",
+     "outperform"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  },
+  "xgboost": {
+   "method": {
+    "keys": [
+     "XGBoost",
+     "sparsity-aware",
+     "tree boosting"
+    ],
+    "none_ok": false
+   },
+   "dataset": {
+    "keys": [
+     "Allstate",
+     "Higgs",
+     "Yahoo",
+     "Criteo"
+    ],
+    "none_ok": false
+   },
+   "metrics": {
+    "keys": [
+     "AUC",
+     "time",
+     "NDCG",
+     "seconds"
+    ],
+    "none_ok": false
+   },
+   "results": {
+    "keys": [
+     "ten times faster",
+     "10 times faster",
+     "faster",
+     "billions",
+     "state-of-the-art",
+     "50 times",
+     "speed"
+    ],
+    "none_ok": false
+   },
+   "limitations": {
+    "keys": [],
+    "none_ok": true
+   }
+  }
+ },
+ "planted_tuning": [
+  [
+   1,
+   "Adam has very large memory requirements and is not suited to problems with many parameters."
+  ],
+  [
+   1,
+   "Batch Normalization forces us to use much lower learning rates and careful initialization."
+  ],
+  [
+   1,
+   "Deeper plain networks have lower training error than shallower plain networks."
+  ],
+  [
+   1,
+   "The Transformer takes much more time to train than recurrent or convolutional translation models."
+  ],
+  [
+   1,
+   "Vision Transformers trained on mid-sized datasets such as ImageNet without strong regularization beat ResNets of the same size."
+  ],
+  [
+   1,
+   "The u-net needs thousands of annotated images before it can be trained."
+  ],
+  [
+   1,
+   "Identity shortcut connections add extra parameters and computational complexity to the network."
+  ],
+  [
+   1,
+   "Adversarial nets need Markov chains during training and during the generation of samples."
+  ],
+  [
+   0,
+   "Residual networks gain accuracy from considerably increased depth."
+  ],
+  [
+   0,
+   "Batch Normalization acts as a regularizer and can reduce the need for Dropout."
+  ],
+  [
+   0,
+   "Adam is computationally efficient and easy to implement."
+  ],
+  [
+   0,
+   "BERT improves question answering and language inference."
+  ],
+  [
+   0,
+   "Data augmentation with elastic deformations helps when few training images are available."
+  ],
+  [
+   0,
+   "Attention is used in speech recognition systems on small devices."
+  ],
+  [
+   0,
+   "SGD with momentum is harder to tune than Adam for weather models."
+  ],
+  [
+   0,
+   "Vision Transformers perform well when pre-trained on very large datasets."
+  ]
+ ],
+ "planted_final": [
+  [
+   1,
+   "Local Response Normalisation clearly improves the classification accuracy of very deep VGG networks on ImageNet."
+  ],
+  [
+   1,
+   "DenseNets need more parameters than ResNets to reach the same accuracy on CIFAR-10."
+  ],
+  [
+   1,
+   "Removing the next sentence prediction objective hurts the performance of BERT pretraining on all downstream tasks."
+  ],
+  [
+   1,
+   "LoRA adds extra latency at inference time compared with a fully fine-tuned model."
+  ],
+  [
+   1,
+   "The overestimations of Q-learning do not harm the performance of the DQN algorithm on Atari games."
+  ],
+  [
+   1,
+   "Foreground-background class imbalance is not the cause of the lower accuracy of one-stage detectors."
+  ],
+  [
+   1,
+   "Computing region proposals with a Region Proposal Network is expensive and slows detection down."
+  ],
+  [
+   1,
+   "Mask R-CNN adds a very large overhead to Faster R-CNN and cannot run faster than 1 fps."
+  ],
+  [
+   1,
+   "Zero-shot CLIP does not match the accuracy of the original ResNet-50 on ImageNet."
+  ],
+  [
+   1,
+   "Grad-CAM requires changes to the network architecture and re-training of the model."
+  ],
+  [
+   0,
+   "Greater depth improves the classification accuracy of convolutional networks on ImageNet."
+  ],
+  [
+   0,
+   "XGBoost handles billions of examples with far fewer resources than earlier systems."
+  ],
+  [
+   0,
+   "Dense connections alleviate the vanishing-gradient problem and encourage feature reuse."
+  ],
+  [
+   0,
+   "LoRA greatly reduces the number of trainable parameters of large language models."
+  ],
+  [
+   0,
+   "Deep contextualized word representations improve question answering and sentiment analysis."
+  ],
+  [
+   0,
+   "RoIAlign improves mask accuracy compared with RoIPool."
+  ],
+  [
+   0,
+   "Focal loss was used with success in the classification of unbalanced legal text."
+  ],
+  [
+   0,
+   "ResNet-50 needs less memory than VGG-16 on a mobile phone."
+  ],
+  [
+   0,
+   "Tree boosting is less popular in speech recognition than deep networks."
+  ],
+  [
+   0,
+   "Training BERT for more steps and on more data improves its performance."
+  ]
+ ]
+}

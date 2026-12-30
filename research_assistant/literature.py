@@ -10,6 +10,7 @@ Nothing left: "Not found". Every version of a cell is kept, so a change can be u
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
@@ -299,8 +300,9 @@ def _prove(store: Store, passages: list[Passage], p: dict[str, str], title: str,
 
 
 def fill_table(store: Store, search: LibrarySearch, llm, say: Callable[[int, int, str], None] = lambda a, b, t: None,
-               stop: Callable[[], bool] = lambda: False, settings: dict | None = None, folders: tuple = ()) -> int:
-    """Fills every empty cell, one after the other. Each is saved at once, so stopping loses nothing."""
+               stop: Callable[[], bool] = lambda: False, settings: dict | None = None, folders: tuple = (),
+               lock=contextlib.nullcontext()) -> int:
+    """`lock` is held for one cell at a time, so a question can go in between. Fills every empty cell, one after the other. Each is saved at once, so stopping loses nothing."""
     prepare(store)
     work = todo(store)
     done = 0
@@ -308,7 +310,8 @@ def fill_table(store: Store, search: LibrarySearch, llm, say: Callable[[int, int
         if stop():
             break
         say(i, len(work), f"{paper_title(store, doc_id)[:60]}: {name}")
-        cell = fill_cell(store, search, llm, doc_id, name, settings, folders)
+        with lock:
+            cell = fill_cell(store, search, llm, doc_id, name, settings, folders)
         save_cell(store, cell)
         done += 1
         if cell.status == "error" and "language model" in cell.note:
