@@ -1,0 +1,18 @@
+# Tries paper search on the real services. Starts when eval/search_check_part.txt changes.
+name: Search check
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [eval/search_check_part.txt]
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.11" }
+      - run: pip install -q -r requirements.txt
+      - run: python -m eval.search_check "$(cat eval/search_check_part.txt)"

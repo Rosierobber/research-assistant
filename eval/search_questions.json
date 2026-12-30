@@ -1,0 +1,36 @@
+{
+ "note": "Live check of paper search. 'want' is a DOI or an arXiv ID that must be in the first 10. 'tuning' may be looked at; 'final' is run once.",
+ "tuning": [
+  {"q": "Attention Is All You Need", "want": ["1706.03762"]},
+  {"q": "U-Net convolutional networks biomedical image segmentation", "want": ["1505.04597", "10.1007/978-3-319-24574-4_28"]},
+  {"q": "stochastic optimization adaptive moment estimation Adam", "want": ["1412.6980"]},
+  {"q": "generative adversarial nets", "want": ["1406.2661", "10.1145/3422622"]},
+  {"q": "dropout prevent neural networks from overfitting", "want": ["1207.0580", "10.5555/2627435.2670313"]}
+ ],
+ "tuning_retracted": [
+  {"q": "Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children", "doi": "10.1016/s0140-6736(97)11096-0"}
+ ],
+ "final": [
+  {"q": "Deep Residual Learning for Image Recognition", "want": ["1512.03385", "10.1109/cvpr.2016.90"]},
+  {"q": "XGBoost scalable tree boosting system", "want": ["1603.02754", "10.1145/2939672.2939785"]},
+  {"q": "low-rank adaptation of large language models", "want": ["2106.09685"]},
+  {"q": "focal loss for dense object detection", "want": ["1708.02002", "10.1109/iccv.2017.324"]},
+  {"q": "visual explanations from deep networks gradient-based localization", "want": ["1610.02391", "10.1109/iccv.2017.74", "10.1007/s11263-019-01228-7"]},
+  {"q": "highly accurate protein structure prediction with AlphaFold", "want": ["10.1038/s41586-021-03819-2"]},
+  {"q": "a unified approach to interpreting model predictions SHAP", "want": ["1705.07874"]},
+  {"q": "SMOTE synthetic minority over-sampling technique", "want": ["10.1613/jair.953", "1106.1813"]},
+  {"q": "learning transferable visual models from natural language supervision", "want": ["2103.00020"]},
+  {"q": "random forests Breiman", "want": ["10.1023/a:1010933404324"]},
+  {"q": "long short-term memory Hochreiter", "want": ["10.1162/neco.1997.9.8.1735"]},
+  {"q": "graph attention networks", "want": ["1710.10903"]},
+  {"q": "denoising diffusion probabilistic models", "want": ["2006.11239"]},
+  {"q": "human-level control through deep reinforcement learning", "want": ["10.1038/nature14236"]},
+  {"q": "semi-supervised classification with graph convolutional networks", "want": ["1609.02907"]}
+ ],
+ "final_retracted": [
+  {"q": "Hydroxychloroquine or chloroquine with or without a macrolide for treatment of COVID-19: a multinational registry analysis", "doi": "10.1016/s0140-6736(20)31180-6"},
+  {"q": "Cardiovascular Disease, Drug Therapy, and Mortality in Covid-19", "doi": "10.1056/nejmoa2007621"},
+  {"q": "Signing at the beginning makes ethics salient and decreases dishonest self-reports in comparison to signing at the end", "doi": "10.1073/pnas.1209746109"},
+  {"q": "Primary Prevention of Cardiovascular Disease with a Mediterranean Diet", "doi": "10.1056/nejmoa1200303"}
+ ]
+}
