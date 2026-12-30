@@ -42,3 +42,54 @@ def test_hours_count_running_time_only(tmp_path):
 def test_damaged_hours_file_is_ignored(tmp_path):
     (tmp_path / "x.json").write_text("{oops")
     assert HoursCounter(tmp_path, "a", 4).this_month()["hours"] == 0
+
+
+def test_an_answer_given_after_a_save_is_saved_too_within_seconds(tmp_path, monkeypatch):
+    """A slow question once let a save go out before its answer was stored; the answer was then lost."""
+    import sqlite3
+    import subprocess
+    import threading
+    import time
+
+    from research_assistant import service
+    from research_assistant.backup import Backup
+    from research_assistant.store import Store
+
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(tmp_path / "saves.git")], check=True)
+    cfg = load_config(tmp_path / "config.yaml")
+    monkeypatch.setenv("RESEARCH_ASSISTANT_TEST_REPO", str(tmp_path / "saves.git"))
+    monkeypatch.setattr(service, "LOOK_EVERY", 0.2)
+    monkeypatch.setattr(service, "QUIET", 0.5)
+    saves = []
+    real = service.save_now
+    monkeypatch.setattr(service, "save_now", lambda *a: saves.append(1) or real(*a))
+    s = service.Service(cfg)
+    s.restored.set()
+
+    def saved_notes(folder):
+        db = tmp_path / folder / "library.sqlite"
+        r = Backup(str(tmp_path / "saves.git"), db, tmp_path / folder / "papers", tmp_path / folder / "work",
+                   is_private=lambda: True).restore()
+        assert r.ok, r.message
+        with sqlite3.connect(db) as c:
+            return [x[0] for x in c.execute("SELECT text FROM note ORDER BY id")]
+
+    def write(text):
+        with sqlite3.connect(cfg.database) as c:
+            c.execute("CREATE TABLE IF NOT EXISTS note (id INTEGER PRIMARY KEY, text TEXT)")
+            c.execute("INSERT INTO note (text) VALUES (?)", (text,))
+
+    Store(cfg.database).close()
+    write("before")
+    t = threading.Thread(target=s.housekeeping, args=(900,), daemon=True)
+    t.start()
+    try:
+        time.sleep(3)
+        assert saved_notes("first") == ["before"]
+        write("the answer")
+        time.sleep(3)
+        assert saved_notes("second") == ["before", "the answer"]
+        assert len(saves) == 2                # no needless saves while nothing changes
+    finally:
+        s.stop.set()
+        t.join(10)

@@ -67,11 +67,8 @@ def main() -> None:
                 history.add(store, a)
                 print("---", q, f"({a.seconds} s)\n" + a.render())
             assert a.status == "not_found"
-        # the service saves by itself about a minute after the last change
-        end = time.time() + 300
-        while time.time() < end and not (make_backup(CFG).work / "manifest.json").exists():
-            time.sleep(5)
-        time.sleep(20)
+        # the service must save by itself within 30 seconds of the last answer; then this container is deleted
+        time.sleep(30)
         print("auto-save:", read_save_record(CFG))
         assert read_save_record(CFG).get("saved_at") and not read_save_record(CFG).get("problem")
         with open("/private/fingerprint.json", "w") as fh:

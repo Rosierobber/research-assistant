@@ -18,7 +18,7 @@ free tools only. The plan is in `SPEC.md`; what is done, with test scores, is in
   does not, open the **Ports** tab at the bottom and press the globe next to "Research assistant".
 - **Library**: add PDFs. **Questions**: ask. Every answer has a quote, and code has checked that the quote is on that
   page. If your papers do not state it, the answer is "Not found".
-- Your work is saved to your private repo every 15 minutes, about a minute after each change, and with **Save now**. A
+- Your work is saved to your private repo every 15 minutes, a few seconds after each change, and with **Save now**. A
   new codespace gets everything back.
 - When you finish, press **Save and stop** and follow the link. The side bar shows the hours used this month.
 

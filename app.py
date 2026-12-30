@@ -99,7 +99,7 @@ def home(store: Store) -> None:
     ready = status.get("model", {}).get("state") == "ready"
     steps = [
         ("problem" if record.get("problem") else "done" if record.get("saved_at") else "next",
-         "Automatic saving", record.get("problem") or "Your work is saved to your private repo every 15 minutes."),
+         "Automatic saving", record.get("problem") or "Your work is saved to your private repo seconds after each change."),
         ("done" if ready else "problem" if status.get("model", {}).get("state") == "problem" else "next",
          "Language model", status.get("model", {}).get("text", "") if not ready else "Ready."),
         ("done" if papers else "next", "Add papers", f"{papers} paper(s) in your Library." if papers

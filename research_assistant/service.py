@@ -49,6 +49,10 @@ class Status:
             os.replace(tmp, self.path)
 
 
+LOOK_EVERY = 5.0      # seconds between looks for changes
+QUIET = 5.0           # a change is saved once nothing has changed for this long
+
+
 def save_record(cfg: Config, result: SaveResult) -> None:
     """Remember the last save that worked, and the last problem (shown until a save works)."""
     f = cfg.data_dir / "last_save.json"
@@ -198,12 +202,15 @@ class Service:
         return max((f.stat().st_mtime for f in files if f.exists()), default=0.0)
 
     def housekeeping(self, every: float) -> None:
-        """A save every 15 minutes, and also about a minute after the last change: GitHub stops a codespace
-        without warning, so waiting for the moment of stopping would be too late."""
+        """A save every 15 minutes, and also seconds after the last change: a codespace can be stopped or
+        deleted without warning, so waiting longer could lose the newest answer."""
         last = time.time()
         saved_change = 0.0
-        while not self.stop.wait(30):
-            self.hours.tick()
+        ticked = time.time()
+        while not self.stop.wait(LOOK_EVERY):
+            if time.time() - ticked >= 30:
+                self.hours.tick()
+                ticked = time.time()
             for name, start in (("page", self.start_page),):
                 child = self.children.get(name)
                 if child and child.poll() is not None:
@@ -211,7 +218,7 @@ class Service:
             if not self.restored.is_set():
                 continue
             changed = self._changed_at()
-            if time.time() - last >= every or (changed > saved_change and time.time() - changed > 60):
+            if time.time() - last >= every or (changed > saved_change and time.time() - changed > QUIET):
                 if save_now(self.cfg, "auto-save").ok:
                     saved_change = changed
                     last = time.time()
