@@ -838,3 +838,4 @@ container was deleted 20 s later, so the newest work was not in the saved copy. 
 - Now a change is saved about 5 to 10 seconds after it is made (`service.py`: `LOOK_EVERY`, `QUIET`).
 - The check now deletes the container 30 seconds after the last answer; a new test covers the slow-question case.
 - Limit: work from the last few seconds before a sudden deletion can still be lost. "Save and stop" always saves first.
+- Container check with the fix (run 52781982247): passed, everything back.
