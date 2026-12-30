@@ -839,3 +839,54 @@ container was deleted 20 s later, so the newest work was not in the saved copy. 
 - The check now deletes the container 30 seconds after the last answer; a new test covers the slow-question case.
 - Limit: work from the last few seconds before a sudden deletion can still be lost. "Save and stop" always saves first.
 - Container check with the fix (run 52781982247): passed, everything back.
+
+## Stage B: Search, literature table, contradictions, gaps (branch `claude/stage-b-literature`)
+
+Status: built and tested; waiting for approval.
+
+### What was built
+- **Search** (`paper_search.py`): arXiv, Crossref and Semantic Scholar at the same time; same papers merged; every link checked
+  before it is shown; retractions from Crossref, withdrawals from arXiv; one click adds a free PDF.
+- **Literature table** (`literature.py`): method, dataset, metrics, results, limitations. Code proves each quote on its page and
+  checks numbers against the quote. Every version is kept; any change can be undone. CSV download.
+- **Contradictions** and **gaps** (`insights.py`): claims compared by meaning, shared rare words and opposite words, then judged by
+  the model. Gaps say "not found in these N papers".
+- Long work runs in the background (`worker.py`), with progress and Stop. Home: topic, notes and a longer to-do list.
+
+### Final tests (GitHub Actions, commit 7eaeb8b, run once, papers and searches not used for tuning)
+Runs: Search check 52808392275, Literature test 52808392323.
+
+| Test | Score |
+|---|---|
+| Search: right paper in the first 10 | 15/15 (all in first place) |
+| Search: retracted paper marked | 4/4 |
+| Table: cells right (12 papers) | 51/60 (85%) |
+| Table: quotes confirmed on the page (pass mark 100%) | 95/95 (100%) |
+| Contradictions: planted ones found, first press / second press | 5/10 / 7/10 |
+| Contradictions: false alarms on planted sentences that agree | 0/10 |
+| Contradictions: flagged between two real papers | 1, a false alarm |
+
+Cells right by column: method 12/12, metrics 12/12, dataset 10/12, results 9/12, limitations 8/12. A cell counts as right when it holds
+one of the answers written down before the run. That is lenient: a right cell can still miss a dataset or a result.
+The keys are also strict in places: the DenseNet and Faster R-CNN results are true but are not the main result.
+Time per cell: typically 66 s, slowest 165 s. The SPEC has no pass mark for the table, contradictions or gaps.
+
+Tuning runs (not a final score): search 2/5, 2/5, 3/5; table 17/20; contradictions 4/8. After the tuning runs, the limitations
+cell and the choice of pairs were improved. The final search questions were easier than the tuning ones, which named papers in other
+words or needed Semantic Scholar, so 15/15 is optimistic for vague searches.
+
+### Known limits
+- **Limitations and results are the weak columns.** 7 of the 9 wrong cells are there, for example a sentence about
+  something else shown as a limitation. RoBERTa's datasets came out as "Not found". Read the quote before using a cell.
+- **Contradictions are hints.** 3 of 10 planted ones were missed, and both flags between two real papers that
+  were read by hand were false alarms (Faster R-CNN with focal loss in the final test; two ImageNet numbers in the browser run).
+- **The gap finder has no score.** It was reworked after the final test (it took words such as "Encoder" for methods). A look at 6
+  unseen papers gave 21 pairs in which method and dataset fit the same kind of data. Whether a pair is worth studying is your judgement.
+- **Semantic Scholar is often busy** without a key: left out in 9 of the 15 final searches, with a warning. arXiv and Crossref still answer.
+- "What the papers do not report" is a word search; a paper may say it in other words.
+- A table for 10 papers takes about an hour. The codespace must stay open; finished cells are kept.
+- Not tested: search from a real codespace (tested in GitHub Actions instead), and "Add the PDF" by a click in a real browser.
+
+### Tests
+`python -m pytest`: 263 passed, 21 skipped.
+Browser check of the new pages with the real model: filling, stopping, editing, undoing, CSV, contradictions, gaps; no error shown.

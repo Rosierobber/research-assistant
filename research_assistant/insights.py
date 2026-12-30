@@ -256,7 +256,7 @@ def _names(cell, text: str) -> list[str]:
             special = [w for w in words if (any(c.isupper() for c in w[1:]) or any(c.isdigit() for c in w)) and len(compact(w)) >= 3]
             if special:
                 names = special
-            elif 2 <= len(words) <= 4:
+            elif 2 <= len(words) <= 4 and all(len(w) > 1 for w in words):  # not "Uses L"
                 names = [phrase]
             else:
                 names = [w for w in words if len(w) >= 3 and len(re.findall(rf"\b{re.escape(w)}\b", text)) >= 3

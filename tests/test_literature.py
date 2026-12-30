@@ -160,6 +160,8 @@ def test_plain_words_are_not_names():
     cell = literature.Cell("d", "method", "found", [literature.Point("BERT: Bidirectional Encoder Representations; Adam on CIFAR-10")])
     text = "BERT uses an encoder. Adam, Adam and Adam. bidirectional representations"
     assert insights._names(cell, text) == ["BERT", "Bidirectional Encoder Representations", "Adam", "CIFAR-10"]
+    cell = literature.Cell("d", "method", "found", [literature.Point("Uses L(L+1)/2 connections")])
+    assert insights._names(cell, "It uses L layers.") == []
 
 
 def test_notes_keep_versions(lib):
