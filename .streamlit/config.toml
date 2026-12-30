@@ -1,0 +1,15 @@
+[server]
+port = 8501
+headless = true
+maxUploadSize = 200
+fileWatcherType = "none"
+# The codespace's port is private (only your GitHub sign-in opens it) and reaches the page through
+# GitHub's own address, which these two checks would refuse.
+enableCORS = false
+enableXsrfProtection = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

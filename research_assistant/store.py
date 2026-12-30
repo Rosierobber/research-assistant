@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS documents (
     message       TEXT NOT NULL DEFAULT '',
     page_count    INTEGER NOT NULL DEFAULT 0,
     scanned_pages TEXT NOT NULL DEFAULT '[]',
-    read_at       TEXT NOT NULL
+    read_at       TEXT NOT NULL,
+    title         TEXT NOT NULL DEFAULT ''   -- as printed on page 1
 );
 
 -- Which content each file path had the last time it was read.
@@ -122,7 +123,7 @@ class Store:
         self.path = Path(db_path)
         if str(db_path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(db_path))
+        self.conn = sqlite3.connect(str(db_path), timeout=30)   # the app and the auto-save share it
         self.conn.row_factory = sqlite3.Row
         self._add_missing_columns()
         self.conn.executescript(SCHEMA)
@@ -139,6 +140,9 @@ class Store:
                 self.conn.execute("ALTER TABLE pages ADD COLUMN layout_uncertain INTEGER NOT NULL DEFAULT 0")
             if "layout_note" not in pcols:
                 self.conn.execute("ALTER TABLE pages ADD COLUMN layout_note TEXT NOT NULL DEFAULT ''")
+        dcols = {r[1] for r in self.conn.execute("PRAGMA table_info(documents)")}
+        if dcols and "title" not in dcols:
+            self.conn.execute("ALTER TABLE documents ADD COLUMN title TEXT NOT NULL DEFAULT ''")
         exists = self.conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sentences'").fetchone()
         if not exists:
@@ -250,6 +254,10 @@ class Store:
             sql += " AND doc_id = ?"
             args.append(doc_id)
         return self.conn.execute(sql + " ORDER BY doc_id, sent_index", args).fetchall()
+
+    def set_title(self, doc_id: str, title: str) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE documents SET title = ? WHERE doc_id = ?", (title, doc_id))
 
     def update_working_text(self, sentence_id: str, new_text: str) -> None:
         with self.conn:

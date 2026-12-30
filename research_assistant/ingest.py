@@ -11,8 +11,10 @@ from typing import Any, Iterable
 from .hashing import file_sha256
 from .pdf_reader import PdfResult, read_pdf
 from .sentences import split_sentences, sentence_id
+from .quotes import ensure_page_text
 from .store import Store
 from .textmatch import compact
+from .titles import pdf_title
 
 
 @dataclass
@@ -96,6 +98,9 @@ def ingest_file(store: Store, path: str | Path, settings: dict[str, Any] | None 
                         hyphen_repairs=[dict(seq=k, page=d.page, left_part=d.left, right_part=d.right,
                                              result=d.result, rule=d.rule, uncertain=int(d.uncertain))
                                         for k, d in enumerate(result.hyphen_decisions)])
+    if sent_rows:
+        store.set_title(sha, pdf_title(p))
+        ensure_page_text(store, sha)
     changed = previous is not None and previous["doc_id"] != sha
     message = result.message + (" File changed since last read; read again." if changed else "")
     return FileReport(sp, result.status, message, doc_id=sha, pages=result.page_count,
