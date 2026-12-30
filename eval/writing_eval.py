@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import time
 
+from research_assistant.llm import LLMUnavailable
 from research_assistant.questions import numbers_in
 
 SYSTEM = """You write one paragraph of a research paper in clear, plain, formal English.
@@ -53,10 +54,13 @@ def run(llm) -> list[dict]:
     rows = []
     for section, facts in TASKS:
         start = time.time()
-        text = llm.generate(SYSTEM, f"Section: {section}\nFacts:\n" + "\n".join(f"- {f}" for f in facts)).strip()
+        try:
+            text = llm.generate(SYSTEM, f"Section: {section}\nFacts:\n" + "\n".join(f"- {f}" for f in facts)).strip()
+        except LLMUnavailable as exc:
+            text = f"(no text: {exc})"
         text = re.sub(r"(?s)<think>.*?</think>", "", text).strip()
         points = score(facts, text)
         rows.append(dict(section=section, facts=facts, text=text, points=points, total=sum(points.values()),
                          seconds=round(time.time() - start, 1)))
-        print("writing", section, points, flush=True)
+        print("WRITING", section, points, rows[-1]["seconds"], "s:", " ".join(text.split()), flush=True)
     return rows

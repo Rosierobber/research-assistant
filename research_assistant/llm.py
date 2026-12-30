@@ -57,7 +57,8 @@ class OllamaLLM:
         options: dict = {"temperature": self.temperature, "num_ctx": self.context_tokens}
         if max_tokens:
             options["num_predict"] = max_tokens
-        extra = {"format": schema, "think": False} if schema else {}
+        # without "think": False some models first write pages of thoughts, which takes many minutes here
+        extra: dict = {"think": False, **({"format": schema} if schema else {})}
         body = json.dumps({
             "model": self.model,
             "stream": False,
