@@ -145,10 +145,21 @@ def test_gaps_are_checked_by_code(lib, tmp_path):
         literature.change(s, docs[1], "dataset", ["The NewsData"])
         got = {(x["method"], x["dataset"]) for x in insights.combinations(s)}
         assert got == {("TreeNet", "NewsData"), ("LeafFormer", "CoverData")}
-        kept = insights.find_gaps(s, Fake({"verdicts": ["yes", "no"]}))
-        assert len(kept) == 1 and insights.gaps_now(s)["n"] == 2 and insights.gaps_now(s)["current"]
+        class Kinds(Fake):
+            def generate_json(self, system, prompt, schema, max_tokens=400):
+                return json.dumps({"kinds": [{"kind": dict(TreeNet="text", LeafFormer="text", NewsData="text", CoverData="tables")[
+                    line.split()[2].strip(":")]} for line in prompt.splitlines()]})
+
+        kept = insights.find_gaps(s, Kinds({}))
+        assert [(x["method"], x["dataset"]) for x in kept] == [("TreeNet", "NewsData")] and insights.gaps_now(s)["n"] == 2 and insights.gaps_now(s)["current"]
         n, missing = insights.not_reported(s)
         assert n == 2 and any("statistical" in what and len(d) == 2 for what, d in missing)
+
+
+def test_plain_words_are_not_names():
+    cell = literature.Cell("d", "method", "found", [literature.Point("BERT: Bidirectional Encoder Representations; Adam on CIFAR-10")])
+    text = "BERT uses an encoder. Adam, Adam and Adam. bidirectional representations"
+    assert insights._names(cell, text) == ["BERT", "Bidirectional Encoder Representations", "Adam", "CIFAR-10"]
 
 
 def test_notes_keep_versions(lib):
@@ -156,3 +167,20 @@ def test_notes_keep_versions(lib):
     insights.save_project(lib, "two", "b")
     assert insights.project(lib) == dict(topic="two", notes="b")
     assert lib.conn.execute("SELECT count(*) FROM project_notes").fetchone()[0] == 2
+
+
+def test_stage_b_work_is_saved_and_comes_back(lib, tmp_path):
+    from research_assistant import paper_search
+    from research_assistant.backup import export_database, merge_database
+    paper_search.prepare(lib)
+    paper_search.remember(lib, "trees", paper_search.Found([paper_search.Record("T")]))
+    literature.change(lib, lib.docs[0], "method", ["one"])
+    literature.change(lib, lib.docs[0], "method", ["two"])
+    insights.save_project(lib, "topic", "notes")
+    insights.find_contradictions(lib, embed, Fake({"a_says": "x", "b_says": "y", "same_subject": "yes", "verdict": "contradict"}))
+    rows = export_database(lib.path, tmp_path / "saved")
+    merge_database(tmp_path / "saved", tmp_path / "new.sqlite", rows)
+    with Store(tmp_path / "new.sqlite") as s:
+        assert [c.points[0].value for c in literature.versions(s, lib.docs[0], "method")] == ["two", "one"]
+        assert insights.project(s)["topic"] == "topic" and insights.pairs_now(s) == insights.pairs_now(lib)
+        assert paper_search.searches(s)[0]["query"] == "trees"

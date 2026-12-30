@@ -23,7 +23,7 @@ from . import literature
 from .llm import LLMUnavailable
 from .questions import _escape, numbers_in
 from .quotes import confirm, ensure_page_text
-from .retrieval import current_documents, name_like_terms, query_terms
+from .retrieval import current_documents, query_terms
 from .search import paper_title
 from .store import Store
 from .textmatch import compact
@@ -243,12 +243,25 @@ def _words_only(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"(?<=[a-z])-\n(?=[a-z])", "", text))
 
 
-def _names(cell) -> list[str]:
-    out = []
+_TOKEN = r"[A-Z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*"
+
+
+def _names(cell, text: str) -> list[str]:
+    """Real names in a cell: BERT, U-Net, CIFAR-10, Batch Normalization, Adam. A single word such as "Encoder" or
+    "Representations" is no name: the paper also writes it with a small first letter."""
+    out: list[str] = []
     for p in cell.points if cell and cell.status == "found" else []:
-        for n in name_like_terms(p.value):
-            if len(compact(n)) >= 3 and n.lower() not in _GENERIC and n not in out:
-                out.append(n)
+        for phrase in re.findall(rf"{_TOKEN}(?: {_TOKEN})*", p.value):
+            words = phrase.split()
+            special = [w for w in words if (any(c.isupper() for c in w[1:]) or any(c.isdigit() for c in w)) and len(compact(w)) >= 3]
+            if special:
+                names = special
+            elif 2 <= len(words) <= 4:
+                names = [phrase]
+            else:
+                names = [w for w in words if len(w) >= 3 and len(re.findall(rf"\b{re.escape(w)}\b", text)) >= 3
+                         and not re.search(rf"\b{re.escape(w.lower())}\b", text)]
+            out += [n for n in names if n.lower() not in _GENERIC and n not in out]
     return out
 
 
@@ -258,11 +271,12 @@ def combinations(store: Store, folders: tuple = (), most: int = 24) -> list[dict
     cells = literature.table(store)
     pages = {d: [compact(r[0]) for r in store.conn.execute("SELECT text FROM page_text WHERE doc_id = ? ORDER BY page", (d,))]
              for d in docs}
+    text = {d: _words_only(_all_text(store, d)) for d in docs}
     names: dict[str, dict[str, set[str]]] = {"method": {}, "dataset": {}}
     label: dict[str, str] = {}
     for d in docs:
         for f in names:
-            for n in _names(cells[d].get(f)):
+            for n in _names(cells[d].get(f), text[d]):
                 key = compact(n)
                 if sum(key in p for p in pages[d]) >= 2:        # a real name in that paper, not a passing word
                     names[f].setdefault(key, set()).add(d)
@@ -290,26 +304,52 @@ def combinations(store: Store, folders: tuple = (), most: int = 24) -> list[dict
     return kept[:most]
 
 
-SENSE = """You help a researcher find ideas. For each numbered pair of a method and a dataset, say whether the method could be
-used on that dataset at all: the same kind of data (pictures, text, tables, sound) and a task the method can do.
-Reply in JSON: "verdicts", one per pair in the same order, "yes" or "no"."""
+KINDS = ["pictures", "text", "tables", "sound", "games", "graphs", "something else"]
+EVERY = "every kind"
+KIND = {
+    "dataset": """What kind of data does each numbered dataset hold? pictures (photos, drawings, scans), text (books, reviews,
+sentences, web pages), tables (rows of numbers or clicks), sound, games (moves and scores) or graphs (networks of nodes)?""",
+    "method": """What kind of data does each numbered method work on? pictures (such as an image classifier), text (such as a
+language model), tables, sound, games or graphs? "every kind" is right for an optimizer or a training trick that fits any network.
+A method shown on pictures in its paper is for pictures, one shown on text is for text."""}
+KIND_END = """
+Reply in JSON: "kinds", one per name in the same order. "a_name": the name. "about": the data, in a few words. "kind": the
+best fit."""
 
 
 def find_gaps(store: Store, llm, folders: tuple = ()) -> list[dict]:
-    """Keeps the pairs that make sense, by the model's judgement. That a pair is missing is checked by code."""
+    """The model only says what kind of data each name is for. Code pairs the kinds, and has checked that no page of
+    any paper holds both names."""
     prepare(store)
-    pairs = combinations(store, folders)
+    pairs = combinations(store, folders, most=200)
     if pairs:
-        values = {d: {f: "; ".join(p.value for p in c.points)[:140] for f, c in cells.items()}
-                  for d, cells in literature.table(store).items()}
-        lines = [f"{i}. method: {_escape(x['method'])} ({_escape(values[x['method_paper']].get('method', ''))}) | dataset: "
-                 f"{_escape(x['dataset'])} ({_escape(values[x['dataset_paper']].get('dataset', ''))})" for i, x in enumerate(pairs, 1)]
-        raw = llm.generate_json(SENSE, "\n".join(lines), literature._verdicts(len(pairs)), 8 * len(pairs) + 40)
-        try:
-            says = json.loads(raw)["verdicts"]
-        except (ValueError, KeyError, TypeError):
-            raise LLMUnavailable("The language model gave an unreadable answer. Press the button again.")
-        pairs = [x for x, v in zip(pairs, says) if v == "yes"]
+        cells = literature.table(store)
+        about: dict[tuple[str, str], str] = {}
+        for x in pairs:
+            for f in ("method", "dataset"):
+                d = x[f"{f}_paper"]
+                near = "; ".join(f"{p.value} {p.quote}" for p in cells[d][f].points if x[f] in p.value)[:160]
+                about.setdefault((f, x[f]), f"{f} {_escape(x[f])}: {_escape(near)} (paper: {_escape(paper_title(store, d))[:70]})")
+        kind: dict[tuple[str, str], str] = {}
+        for f in KIND:
+            keys = [k for k in about if k[0] == f]
+            for i in range(0, len(keys), 10):
+                part = keys[i:i + 10]
+                schema = {"type": "object", "required": ["kinds"], "properties": {"kinds": {
+                    "type": "array", "minItems": len(part), "maxItems": len(part), "items": {
+                        "type": "object", "required": ["a_name", "about", "kind"], "properties": {
+                            "a_name": {"type": "string", "maxLength": 60}, "about": {"type": "string", "maxLength": 80},
+                            "kind": {"type": "string", "enum": KINDS + [EVERY] * (f == "method")}}}}}}
+                raw = llm.generate_json(KIND[f] + KIND_END, "\n".join(f"{n}. {about[k]}" for n, k in enumerate(part, 1)),
+                                        schema, 60 * len(part) + 40)
+                try:
+                    kind.update(zip(part, (x["kind"] for x in json.loads(raw)["kinds"])))
+                except (ValueError, KeyError, TypeError) as exc:
+                    raise LLMUnavailable("The language model gave an unreadable answer. Press the button again.") from exc
+        fits = lambda m, d: d in KINDS[:-1] and m in (d, EVERY)
+        pairs = [x for x in pairs if fits(kind.get(("method", x["method"])), kind.get(("dataset", x["dataset"])))][:24]
+        for x in pairs:
+            x["kind"] = kind[("dataset", x["dataset"])]
     with store.conn:
         store.conn.execute("INSERT INTO gap_pairs VALUES (?,?,?,?)", (
             uuid.uuid4().hex, _now(), json.dumps(sorted(current_documents(store))), json.dumps(pairs, ensure_ascii=False)))

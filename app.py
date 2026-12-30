@@ -557,13 +557,13 @@ def tab_gaps(store: Store, ready: bool) -> None:
             st.write("None found.")
         for i, x in enumerate(g["pairs"]):
             a, b = st.columns([4, 1])
-            a.text(f"Not found in these {g['n']} papers: {x['method']} on {x['dataset']}")
+            a.text(f"Not found in these {g['n']} papers: {x['method']} on {x['dataset']} ({x['kind']})")
             if b.button("Search", key=f"gs{i}"):
                 st.session_state["next_search"] = f"{x['method']} {x['dataset']}"
                 st.session_state["go_to"] = "Search"
                 st.rerun()
         if g["pairs"]:
-            st.caption("Checked by code: no page of these papers has both names. Whether the pair makes sense is the model's guess.")
+            st.caption("Checked by code: no page of these papers has both names. That the method fits this kind of data is the model's guess.")
     st.subheader("What the authors leave open")
     points = insights.open_points(store)
     if not points:
